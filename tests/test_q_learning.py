@@ -1,4 +1,5 @@
 import csv
+import json
 import unittest
 from tempfile import TemporaryDirectory
 from argparse import Namespace
@@ -16,6 +17,8 @@ from q_learning import (
     create_run_directory,
     create_trial_visualizations,
     fit_feature_bins,
+    limit_session_history,
+    load_symbols_file,
     prepare_bars,
     run_trial,
     state_key,
@@ -41,6 +44,22 @@ def make_bars(count: int = 40) -> pd.DataFrame:
 
 
 class QLearningTests(unittest.TestCase):
+    def test_load_symbols_file_normalizes_and_deduplicates(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "universe.json"
+            path.write_text(json.dumps({"symbols": ["aapl", " MSFT ", "AAPL"]}))
+
+            self.assertEqual(load_symbols_file(path), ["AAPL", "MSFT"])
+
+    def test_limit_session_history_keeps_latest_sessions(self):
+        samples = pd.DataFrame({"session_date": [1, 1, 2, 2, 3, 3]})
+
+        self.assertEqual(
+            limit_session_history(samples, 2)["session_date"].unique().tolist(),
+            [2, 3],
+        )
+        self.assertEqual(len(limit_session_history(samples, None)), len(samples))
+
     def test_prepare_bars_creates_consecutive_feature_windows(self):
         prepared = prepare_bars(make_bars())
 
@@ -76,6 +95,37 @@ class QLearningTests(unittest.TestCase):
         self.assertTrue(agent.q_values)
         self.assertTrue(pd.notna(report["agent_return_pct"]))
         self.assertGreaterEqual(report["trades"], 0)
+
+    def test_pooled_backtest_aggregates_simultaneous_symbols_as_a_portfolio(self):
+        bins = {feature: [0.0, 1.0, 2.0, 3.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        timestamp = pd.Timestamp("2025-01-02T15:00:00Z")
+        rows = []
+        for symbol, feature_value, next_return in (
+            ("AAA", 1.0, 10.0),
+            ("BBB", 1.5, 20.0),
+        ):
+            row = {feature: feature_value for feature in FEATURES}
+            row.update(
+                symbol=symbol,
+                session_date=timestamp.date(),
+                timestamp=timestamp,
+                next_return_pct=next_return,
+            )
+            agent.q_values[state_key(pd.Series(row), 0, bins)] = [0.0, 1.0]
+            rows.append(row)
+
+        report = backtest(agent, pd.DataFrame(rows))
+
+        self.assertAlmostEqual(report["agent_return_pct"], 14.893, places=3)
+        self.assertAlmostEqual(report["buy_hold_return_pct"], 15.0, places=6)
+        self.assertEqual(report["entries"], 2)
+        self.assertEqual(report["exits"], 2)
+
+        limited_report = backtest(agent, pd.DataFrame(rows), max_positions=1)
+
+        self.assertAlmostEqual(limited_report["agent_return_pct"], 9.895, places=3)
+        self.assertEqual(limited_report["entries"], 1)
 
     def test_entry_bonus_only_changes_training_entry_reward(self):
         entry_without_bonus = training_reward(0, 1, 0.0, 5.0, 0.0, False)

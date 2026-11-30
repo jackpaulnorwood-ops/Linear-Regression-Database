@@ -333,6 +333,7 @@ def training_reward(
     return float(reward)
 
 
+
 def append_trial_log(path: Path, trial: dict[str, object]) -> None:
     missing = set(TRIAL_LOG_FIELDS).difference(trial)
     if missing:
@@ -363,6 +364,7 @@ def append_trial_log(path: Path, trial: dict[str, object]) -> None:
                 writer = csv.DictWriter(log_file, fieldnames=TRIAL_LOG_FIELDS)
                 writer.writeheader()
                 for existing_row in existing_rows:
+
                     writer.writerow(
                         {
                             field: existing_row.get(field, "")
@@ -371,6 +373,7 @@ def append_trial_log(path: Path, trial: dict[str, object]) -> None:
                     )
 
     with path.open("a", newline="", encoding="utf-8") as log_file:
+
         writer = csv.DictWriter(log_file, fieldnames=TRIAL_LOG_FIELDS)
         if needs_header:
             writer.writeheader()
@@ -383,6 +386,7 @@ class Tee:
 
     def write(self, text: str) -> int:
         for stream in self.streams:
+
             stream.write(text)
             if "\n" in text:
                 stream.flush()
@@ -397,12 +401,35 @@ def create_run_directory(run_root: Path) -> Path:
     run_root.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     candidate = run_root / f"run_{timestamp}"
+
     suffix = 1
     while candidate.exists():
         candidate = run_root / f"run_{timestamp}_{suffix:02d}"
         suffix += 1
     candidate.mkdir()
     return candidate
+
+
+def load_symbols_file(path: Path) -> list[str]:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    symbols = document.get("symbols") if isinstance(document, dict) else document
+
+    if not isinstance(symbols, list) or not symbols:
+        raise ValueError(f"Symbols file must contain a non-empty symbols list: {path}")
+    normalized = sorted({str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()})
+    if not normalized:
+        raise ValueError(f"Symbols file contains no usable ticker symbols: {path}")
+    return normalized
+
+
+def limit_session_history(samples: pd.DataFrame, max_sessions: int | None) -> pd.DataFrame:
+
+    if max_sessions is None:
+        return samples
+    sessions = sorted(samples["session_date"].unique())
+    retained = set(sessions[-max_sessions:])
+    return samples.loc[samples["session_date"].isin(retained)].copy()
+
 
 
 def run_trial(
@@ -417,6 +444,7 @@ def run_trial(
     trial_log_path: Path,
     validation_data: pd.DataFrame | None = None,
 ) -> dict[str, object]:
+
     trial_directory = run_directory / f"trial_{trial_number:04d}"
     trial_directory.mkdir()
     log_path = trial_directory / "train.log"
@@ -435,6 +463,7 @@ def run_trial(
                 print(f"Symbol: {args.symbol}; compute device: CPU")
                 print(
                     "Tabular Q-learning uses sequential table updates; GPU execution "
+
                     "is not used."
                 )
                 print(
@@ -450,6 +479,7 @@ def run_trial(
                 print(
                     f"Test: {len(test_dates)} sessions, {len(test_data)} bars "
                     f"({min(test_dates)} to {max(test_dates)})"
+
                 )
 
                 def report_progress(completed: int, total: int, epsilon: float) -> None:
@@ -462,6 +492,7 @@ def run_trial(
                         f"elapsed={elapsed / 60:.1f} min, ETA={remaining / 60:.1f} min",
                         flush=True,
                     )
+
 
                 agent = train_agent(
                     training_data,
@@ -503,6 +534,7 @@ def run_trial(
                         while archive_path.exists():
                             archive_path = archive_directory / f"{active_path.stem}_{timestamp}_{suffix:02d}.json"
                             suffix += 1
+
                         shutil.copy2(active_path, archive_path)
                     shutil.copy2(model_path, active_path)
                
@@ -511,6 +543,7 @@ def run_trial(
                     "No universal optimum: epsilon is the training-time random-action "
                     "chance, not decision quality. This run linearly decays the "
                     "configured start to end; compare schedules across multiple seeds "
+
                     "using validation data. Backtest prediction is greedy (epsilon=0)."
                 )
                 sharpe_definition = (
@@ -929,7 +962,15 @@ def backtest(
     agent: QLearningAgent | RandomPolicy,
     test_data: pd.DataFrame,
     transaction_cost_bps: float = 5.0,
+    max_positions: int = 10,
 ) -> dict[str, float | int | list[int]]:
+    if "symbol" in test_data and test_data["symbol"].nunique() > 1:
+        from portfolio_backtest import backtest_pooled
+
+        return backtest_pooled(
+            agent, test_data, transaction_cost_bps, max_positions
+        )
+
     costs_pct = transaction_cost_bps / 100
     equity = 1.0
     buy_hold = 1.0
@@ -1183,6 +1224,11 @@ def main() -> None:
         nargs="+",
         help="Train one pooled model on multiple tickers, for example --symbols AAPL MSFT RBLX",
     )
+    parser.add_argument(
+        "--symbols-file",
+        type=Path,
+        help="Train one pooled model using a JSON file containing a symbols list",
+    )
     parser.add_argument("--db", type=Path, default=DB_PATH, help="SQLite database path")
     parser.add_argument(
         "--model",
@@ -1208,6 +1254,11 @@ def main() -> None:
         help="Optional CSV path for completed trial summaries (default: run folder/trials.csv)",
     )
     parser.add_argument("--episodes", type=int, default=200)
+    parser.add_argument(
+        "--max-sessions",
+        type=int,
+        help="Use only the most recent N market sessions across all pooled symbols",
+    )
     parser.add_argument("--epsilon-start", type=float, default=1.0)
     parser.add_argument("--epsilon-end", type=float, default=0.05)
     parser.add_argument(
@@ -1238,6 +1289,8 @@ def main() -> None:
         parser.error("--trials must be at least 1")
     if args.episodes < 1:
         parser.error("--episodes must be at least 1")
+    if args.max_sessions is not None and args.max_sessions < 2:
+        parser.error("--max-sessions must be at least 2")
     if args.cost_bps < 0:
         parser.error("--cost-bps cannot be negative")
     if args.entry_bonus_bps < 0:
@@ -1250,6 +1303,20 @@ def main() -> None:
         parser.error("--validation-fraction must be between 0 and less than 1")
     if args.validation_fraction + args.test_fraction >= 1:
         parser.error("--validation-fraction plus --test-fraction must be less than 1")
+    if args.symbols and args.symbols_file:
+        parser.error("Use either --symbols or --symbols-file, not both")
+
+    if args.symbols_file:
+        try:
+            symbols = load_symbols_file(args.symbols_file)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            parser.error(str(exc))
+    else:
+        symbols = args.symbols if args.symbols else [args.symbol]
+        symbols = sorted({symbol.strip().upper() for symbol in symbols if symbol.strip()})
+    if not symbols:
+        parser.error("At least one ticker symbol is required")
+    args.symbol = "+".join(symbols)
 
     run_directory = create_run_directory(args.run_root)
     (run_directory / "analyses.md").write_text(
@@ -1271,10 +1338,6 @@ def main() -> None:
 
             db_uri = f"{args.db.resolve().as_uri()}?mode=ro&immutable=1"
             print(f"Loading bars from {args.db} ...", flush=True)
-            symbols = args.symbols if args.symbols else [args.symbol]
-            symbols = [symbol.upper() for symbol in symbols]
-            args.symbol = "+".join(symbols)
-
             prepared_frames = []
             for symbol in symbols:
                 symbol_samples = prepare_bars(load_bars(symbol, args.db, db_uri))
@@ -1283,6 +1346,7 @@ def main() -> None:
                 prepared_frames.append(symbol_samples)
 
             samples = pd.concat(prepared_frames, ignore_index=True)
+            samples = limit_session_history(samples, args.max_sessions)
             dates = sorted(samples["session_date"].unique())
             if len(dates) < 2:
                 raise ValueError(

@@ -1,9 +1,25 @@
 import unittest
 
-from paper_trade import validate_submission_readiness
+from paper_trade import (
+    calculate_entry_notional,
+    select_target_symbols,
+    validate_submission_readiness,
+)
 
 
 class PaperTradeReadinessTests(unittest.TestCase):
+    def test_targets_are_ranked_and_limited(self):
+        self.assertEqual(
+            select_target_symbols({"AAPL": 0.1, "MSFT": 0.5, "NVDA": -0.1}, 1),
+            ["MSFT"],
+        )
+
+    def test_entry_notional_respects_available_exposure_and_slots(self):
+        self.assertEqual(calculate_entry_notional(100.0, 8, 10, 100.0), 12.5)
+        self.assertEqual(calculate_entry_notional(100.0, 8, 4, 100.0), 25.0)
+        self.assertEqual(calculate_entry_notional(0.5, 1, 1, 100.0), 0.5)
+        self.assertEqual(calculate_entry_notional(100.0, 1, 0, 100.0), 0.0)
+
     def test_requires_model_approval(self):
         with self.assertRaisesRegex(RuntimeError, "Awaiting validation"):
             validate_submission_readiness(

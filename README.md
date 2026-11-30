@@ -239,7 +239,16 @@ APCA_API_SECRET_KEY=your_paper_secret
 PAPER_TRADING_ENABLED=false
 ```
 
-The `.env` file is Git-ignored. Every newly trained model has `paper_ready: false` until it is explicitly validated and approved. For an experimental run before validation, use both `--submit-paper-order` and `--allow-unvalidated-paper-model`; this does not change the model's readiness status. Paper submission still requires `PAPER_TRADING_ENABLED=true`. Keep the flag `false` except when you intentionally enable paper orders. Pooled models are rejected in both dry-run and submission modes because their output cannot be mapped safely to one account position.
+The `.env` file is Git-ignored. Every newly trained model has `paper_ready: false` until it is explicitly validated and approved. For an experimental run before validation, use both `--submit-paper-order` and `--allow-unvalidated-paper-model`; this does not change the model's readiness status. Paper submission still requires `PAPER_TRADING_ENABLED=true`. Keep the flag `false` except when you intentionally enable paper orders. The multi-symbol trader only considers the frozen symbols stored in the model and requires a dedicated paper account.
+
+To build a pooled paper universe and train on the local historical database:
+
+```bash
+python paper_universe.py --output paper_universe.json
+python q_learning.py --symbols-file paper_universe.json --max-sessions 500 --trials 1 --episodes 10 --validation-fraction 0.1 --seed 0
+```
+
+The selector intersects active, tradable NYSE/Nasdaq listings with the local database, requires at least $5 per share and $10 million average daily dollar volume across up to 20 recent regular sessions, and excludes obvious funds, ETFs, warrants, and similar instruments by name. Alpaca does not provide a definitive ETF/common-stock classification field, so those name exclusions are heuristic. The generated list is fixed in the trained model; regenerate and retrain to refresh it. `--max-sessions 500` bounds the chronological training window so a pooled experiment does not iterate over the entire 10-year database for every episode. The live trader ranks positive pooled-model signals, limits the account to 10 positions and $100 total market value by default, and manages holdings in the model's universe. New signals are ranked by the model's long-versus-flat Q-value difference; this is a portfolio-selection heuristic, not evidence of expected profit. Use a dedicated paper account for this mode.
 
 The `.github/workflows/paper-trader.yml` workflow runs every two hours on weekdays (UTC). Scheduled runs submit paper orders when the repository variable `PAPER_TRADING_ENABLED=true`; otherwise they remain dry-run. Scheduled runs skip decisions when Alpaca reports the regular market is closed. Scheduled submissions allow the unvalidated model for this experiment. Manual dispatch can also submit an order when `submit_order` is enabled and the repository variable and secrets are configured; select the unvalidated-model option for this experiment. Paper-trading success is not live-trading proof.
 
@@ -247,8 +256,8 @@ The `.github/workflows/paper-trader.yml` workflow runs every two hours on weekda
 
 Run the automated tests:
 
-```powershell
-python -m unittest tests.test_q_learning
+```bash
+python -m unittest discover -s tests
 ```
 
 Move and update older Desktop `tuner_runs` results:

@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from q_learning import QLearningAgent, prepare_bars
+from paper_universe import is_candidate_asset
+from q_learning import QLearningAgent, prepare_bars, state_key
 
 
 def validate_submission_readiness(
@@ -24,6 +25,26 @@ def validate_submission_readiness(
             "Paper order submission is disabled. Set PAPER_TRADING_ENABLED=true "
             "after reviewing the model and account."
         )
+
+
+def select_target_symbols(signal_edges: dict[str, float], max_positions: int) -> list[str]:
+    ranked = sorted(
+        ((symbol, edge) for symbol, edge in signal_edges.items() if edge > 0),
+        key=lambda item: (-item[1], item[0]),
+    )
+    return [symbol for symbol, _ in ranked[:max_positions]]
+
+
+def calculate_entry_notional(
+    available_exposure: float,
+    candidate_count: int,
+    available_slots: int,
+    per_order_cap: float,
+) -> float:
+    entries = min(candidate_count, available_slots)
+    if entries <= 0 or available_exposure <= 0:
+        return 0.0
+    return min(per_order_cap, available_exposure / entries)
 
 
 def fetch_recent_bars(symbol: str, key: str, secret: str) -> pd.DataFrame:
@@ -67,11 +88,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, default=Path("q_learning_model.json"))
     parser.add_argument("--notional", type=float, default=100.0,
-                        help="Maximum dollar amount for a new long position (default: 100)")
+                        help="Maximum dollar amount for one new position (default: 100)")
+    parser.add_argument(
+        "--max-exposure",
+        type=float,
+        default=100.0,
+        help="Maximum total market value across the account (default: 100)",
+    )
+    parser.add_argument(
+        "--max-positions",
+        type=int,
+        default=10,
+        help="Maximum number of simultaneous account positions (default: 10)",
+    )
     parser.add_argument(
         "--manage-existing-position",
         action="store_true",
-        help="Allow the model to close an existing long position in this symbol",
+        help="Allow the model to close existing long positions in its symbol universe",
     )
     parser.add_argument(
         "--submit-paper-order",
@@ -91,6 +124,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.notional <= 0:
         parser.error("--notional must be positive")
+    if args.max_exposure <= 0:
+        parser.error("--max-exposure must be positive")
+    if args.max_positions < 1:
+        parser.error("--max-positions must be at least 1")
     if args.allow_unvalidated_paper_model and not args.submit_paper_order:
         parser.error("--allow-unvalidated-paper-model requires --submit-paper-order")
 
@@ -101,12 +138,9 @@ def main() -> None:
             os.environ.get("PAPER_TRADING_ENABLED"),
             allow_unvalidated=args.allow_unvalidated_paper_model,
         )
-    symbol = model["symbol"].upper()
-    if "+" in symbol:
-        raise RuntimeError(
-            "Pooled multi-symbol models cannot be mapped safely to one Alpaca position; "
-            "use a single-symbol model."
-        )
+    symbols = sorted(set(model["symbol"].upper().split("+")))
+    if not symbols or any(not symbol for symbol in symbols):
+        raise RuntimeError("The model does not contain a valid symbol universe.")
 
     key = os.environ.get("APCA_API_KEY_ID")
     secret = os.environ.get("APCA_API_SECRET_KEY")
@@ -117,6 +151,9 @@ def main() -> None:
 
     try:
         from alpaca.trading.client import TradingClient
+        from alpaca.trading.enums import AssetClass, AssetStatus
+        from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
+        from alpaca.trading.requests import GetAssetsRequest, GetOrdersRequest, MarketOrderRequest
     except ImportError as exc:
         raise RuntimeError(
             "Alpaca support is not installed. Install the project requirements first."
@@ -129,68 +166,129 @@ def main() -> None:
             print("Alpaca reports the market is closed; no decision or order was made.")
             return
 
-    bars = fetch_recent_bars(symbol, key, secret)
-    samples = prepare_bars(bars, require_next=False)
-    latest = samples.iloc[-1]
-    if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
-        raise RuntimeError("The most recent completed bar is stale; no decision was made.")
-
-    try:
-        from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
-        from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
-    except ImportError as exc:
-        raise RuntimeError(
-            "Alpaca support is not installed. Install the project requirements first."
-        ) from exc
+    assets = client.get_all_assets(GetAssetsRequest(
+        status=AssetStatus.ACTIVE,
+        asset_class=AssetClass.US_EQUITY,
+    ))
+    eligible_symbols = {
+        str(asset.symbol).upper()
+        for asset in assets
+        if is_candidate_asset(asset)
+    }
+    live_symbols = [symbol for symbol in symbols if symbol in eligible_symbols]
+    unavailable_symbols = sorted(set(symbols) - set(live_symbols))
+    if unavailable_symbols:
+        print(f"Skipping inactive or filtered model symbols: {', '.join(unavailable_symbols)}")
+    if not live_symbols:
+        print("No model symbols are currently active and eligible; no decision was made.")
+        return
 
     positions = {position.symbol: position for position in client.get_all_positions()}
-    position = positions.get(symbol)
-    current_quantity = float(position.qty) if position else 0.0
-    if current_quantity < 0:
-        raise RuntimeError(f"Unexpected short position in {symbol}; refusing to trade.")
-    current_state = int(current_quantity > 0)
-    desired_state = agent.predict(latest, current_state)
+    for symbol, position in positions.items():
+        if float(position.qty) < 0:
+            raise RuntimeError(f"Unexpected short position in {symbol}; refusing to trade.")
 
     open_orders = client.get_orders(
-        filter=GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[symbol])
+        filter=GetOrdersRequest(status=QueryOrderStatus.OPEN)
     )
     if open_orders:
-        raise RuntimeError(f"An open Alpaca order already exists for {symbol}; refusing to add one.")
+        raise RuntimeError("Open account orders exist; refusing to rebalance the portfolio.")
 
-    print(f"Account mode: Alpaca paper trading")
-    print(f"Symbol: {symbol}; completed bar: {latest['timestamp']}")
-    print(f"Current position: {current_quantity:g} shares")
-    print(f"Q-learning target: {'long' if desired_state else 'flat'}")
-    if desired_state == current_state:
-        print("No order needed.")
-        return
-    if not args.submit_paper_order:
-        print("Dry run only. Re-run with --submit-paper-order to submit the paper order.")
-        return
-    if current_quantity and not desired_state and not args.manage_existing_position:
+    samples_by_symbol = {}
+    signal_edges = {}
+    for symbol in live_symbols:
+        try:
+            samples = prepare_bars(fetch_recent_bars(symbol, key, secret), require_next=False)
+        except (RuntimeError, ValueError) as exc:
+            print(f"Skipping {symbol}: {exc}")
+            continue
+        latest = samples.iloc[-1]
+        if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
+            print(f"Skipping {symbol}: most recent completed bar is stale.")
+            continue
+        samples_by_symbol[symbol] = latest
+        position = positions.get(symbol)
+        current_state = int(float(position.qty) > 0) if position else 0
+        values = agent.values(state_key(latest, current_state, agent.bins))
+        if values[1] > values[0]:
+            signal_edges[symbol] = values[1] - values[0]
+
+    unmanaged_count = sum(symbol not in samples_by_symbol for symbol in positions)
+    target_limit = max(0, args.max_positions - unmanaged_count)
+    target_symbols = set(select_target_symbols(signal_edges, target_limit))
+    current_exposure = 0.0
+    for symbol, position in positions.items():
+        try:
+            current_exposure += abs(float(position.market_value))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"Cannot determine current market value for {symbol}.") from exc
+
+    sell_symbols = sorted(
+        symbol for symbol in samples_by_symbol
+        if symbol in positions and symbol not in target_symbols
+    )
+    if sell_symbols and not args.manage_existing_position and args.submit_paper_order:
         raise RuntimeError(
-            "The model wants to close an existing position. Confirm it is managed "
-            "by this bot and re-run with --manage-existing-position."
+            "The model wants to close positions in " + ", ".join(sell_symbols)
+            + "; confirm this is a dedicated bot account and enable position management."
         )
 
-    if desired_state:
+    print("Account mode: Alpaca paper trading")
+    print(f"Model symbols: {len(symbols)}; eligible live symbols: {len(live_symbols)}")
+    print(f"Fresh decisions: {len(samples_by_symbol)}; target long positions: {len(target_symbols)}")
+    print(f"Current account exposure: ${current_exposure:.2f} / ${args.max_exposure:.2f}")
+    if target_symbols:
+        print("Target longs: " + ", ".join(sorted(target_symbols)))
+    if sell_symbols:
+        print("Target exits: " + ", ".join(sell_symbols))
+
+    new_targets = [
+        symbol for symbol in sorted(target_symbols, key=lambda item: (-signal_edges[item], item))
+        if symbol not in positions
+    ]
+    available_exposure = max(0.0, args.max_exposure - current_exposure)
+    available_slots = max(0, args.max_positions - len(positions))
+    entry_notional = calculate_entry_notional(
+        available_exposure, len(new_targets), available_slots, args.notional
+    )
+    if not args.submit_paper_order:
+        print("Dry run only. Re-run with --submit-paper-order to submit paper orders.")
+        if new_targets and entry_notional >= 1.0:
+            print(f"Proposed entry size: ${entry_notional:.2f} per new position")
+        return
+
+    submitted_orders = []
+    for symbol in sell_symbols:
         order = MarketOrderRequest(
             symbol=symbol,
-            notional=args.notional,
-            side=OrderSide.BUY,
-            type=OrderType.MARKET,
-            time_in_force=TimeInForce.DAY,
-        )
-    else:
-        order = MarketOrderRequest(
-            symbol=symbol,
-            qty=current_quantity,
+            qty=float(positions[symbol].qty),
             side=OrderSide.SELL,
             type=OrderType.MARKET,
             time_in_force=TimeInForce.DAY,
         )
-    submitted = client.submit_order(order)
-    print(f"Paper order submitted: id={submitted.id}, status={submitted.status}")
+        submitted_orders.append(client.submit_order(order))
+
+    if entry_notional < 1.0:
+        if new_targets:
+            print("Exposure or position limits leave less than $1 per new position; no buys submitted.")
+    else:
+        for symbol in new_targets[:available_slots]:
+            order = MarketOrderRequest(
+                symbol=symbol,
+                notional=round(entry_notional, 2),
+                side=OrderSide.BUY,
+                type=OrderType.MARKET,
+                time_in_force=TimeInForce.DAY,
+            )
+            submitted_orders.append(client.submit_order(order))
+
+    if not submitted_orders:
+        print("No order needed.")
+    for submitted in submitted_orders:
+        print(
+            f"Paper order submitted: symbol={submitted.symbol}, "
+            f"id={submitted.id}, status={submitted.status}"
+        )
 
 
 if __name__ == "__main__":

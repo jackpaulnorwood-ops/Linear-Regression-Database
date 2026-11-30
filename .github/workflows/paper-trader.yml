@@ -61,4 +61,4 @@ jobs:
               submit_flag="$submit_flag --allow-unvalidated-paper-model"
             fi
           fi
-          python paper_trade.py --model q_learning_model.json --notional 100 $submit_flag
+          python paper_trade.py --model q_learning_model.json --notional 100 --max-exposure 100 --max-positions 10 $submit_flag
