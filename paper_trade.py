@@ -10,6 +10,17 @@ import pandas as pd
 from q_learning import QLearningAgent, prepare_bars
 
 
+def validate_submission_readiness(model: dict, enabled: str | None) -> None:
+    if model.get("paper_ready") is not True:
+        reason = model.get("paper_ready_reason") or "model has not been approved"
+        raise RuntimeError(f"Model is not approved for paper trading: {reason}")
+    if (enabled or "").strip().lower() != "true":
+        raise RuntimeError(
+            "Paper order submission is disabled. Set PAPER_TRADING_ENABLED=true "
+            "after reviewing the model and account."
+        )
+
+
 def fetch_recent_bars(symbol: str, key: str, secret: str) -> pd.DataFrame:
     try:
         from alpaca.data.enums import DataFeed
@@ -67,6 +78,10 @@ def main() -> None:
         parser.error("--notional must be positive")
 
     agent, model = QLearningAgent.load(args.model)
+    if args.submit_paper_order:
+        validate_submission_readiness(
+            model, os.environ.get("PAPER_TRADING_ENABLED")
+        )
     symbol = model["symbol"].upper()
     if "+" in symbol:
         raise RuntimeError(
