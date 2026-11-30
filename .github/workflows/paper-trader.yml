@@ -6,7 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       submit_order:
-        description: "Submit a paper order (requires paper-ready model and repository variable)"
+        description: "Submit a paper order (requires repository variable and secrets)"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      allow_unvalidated_model:
+        description: "Allow experimental paper orders from an unvalidated model"
         required: true
         default: "false"
         type: choice
@@ -44,5 +52,8 @@ jobs:
           submit_flag=""
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.submit_order }}" = "true" ]; then
             submit_flag="--submit-paper-order --manage-existing-position"
+            if [ "${{ inputs.allow_unvalidated_model }}" = "true" ]; then
+              submit_flag="$submit_flag --allow-unvalidated-paper-model"
+            fi
           fi
           python paper_trade.py --model q_learning_model.json --notional 100 $submit_flag

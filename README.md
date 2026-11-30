@@ -56,15 +56,16 @@ To run one decision against Alpaca:
 2. Set `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` in your local environment.
 3. Run `python paper_trade.py --model q_learning_model.json` to inspect a
    dry-run decision.
-4. Add `--submit-paper-order` only after the model is explicitly approved
-  (`paper_ready: true`) and `PAPER_TRADING_ENABLED=true` is set.
+4. For an explicitly approved experiment with an unvalidated model, set
+  `PAPER_TRADING_ENABLED=true` and add both `--submit-paper-order` and
+  `--allow-unvalidated-paper-model`.
 
 For VS Code debugging, create a workspace-root `.env` file containing
 `APCA_API_KEY_ID=your_paper_key` and
 `APCA_API_SECRET_KEY=your_paper_secret`, and
 `PAPER_TRADING_ENABLED=false`, then select the **Debug paper trader**
-configuration. Set the flag to `true` only after explicitly approving the model
-for paper trading. The `.env` file is Git-ignored; never commit or share it.
+configuration. Keep the flag `false` unless you explicitly intend to submit a
+paper order. The `.env` file is Git-ignored; never commit or share it.
 
 `paper_trade.py` constructs its trading client with Alpaca's paper mode and
 requests historical bars from Alpaca's IEX feed, avoiding the SIP data
@@ -238,9 +239,9 @@ APCA_API_SECRET_KEY=your_paper_secret
 PAPER_TRADING_ENABLED=false
 ```
 
-The `.env` file is Git-ignored. Use `--submit-paper-order` only after reviewing the model, account, market data, and proposed order. Every newly trained model has `paper_ready: false` until it is explicitly validated and approved. Paper submission also requires `PAPER_TRADING_ENABLED=true`; keep it `false` until that approval, and set it outside the model file. Pooled models are rejected in both dry-run and submission modes because their output cannot be mapped safely to one account position.
+The `.env` file is Git-ignored. Every newly trained model has `paper_ready: false` until it is explicitly validated and approved. For an experimental run before validation, use both `--submit-paper-order` and `--allow-unvalidated-paper-model`; this does not change the model's readiness status. Paper submission still requires `PAPER_TRADING_ENABLED=true`. Keep the flag `false` except when you intentionally enable paper orders. Pooled models are rejected in both dry-run and submission modes because their output cannot be mapped safely to one account position.
 
-The `.github/workflows/paper-trader.yml` workflow runs a dry-run by schedule and can submit paper orders only through manual dispatch after repository secrets and `PAPER_TRADING_ENABLED=true` are configured. Paper-trading success is not live-trading proof.
+The `.github/workflows/paper-trader.yml` workflow runs a dry-run by schedule. Manual dispatch can submit an order after repository secrets and the `PAPER_TRADING_ENABLED=true` variable are configured; select the unvalidated-model option only for an explicitly approved experiment. Paper-trading success is not live-trading proof.
 
 ## Tests and migration
 

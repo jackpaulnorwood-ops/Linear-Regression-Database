@@ -10,10 +10,15 @@ import pandas as pd
 from q_learning import QLearningAgent, prepare_bars
 
 
-def validate_submission_readiness(model: dict, enabled: str | None) -> None:
-    if model.get("paper_ready") is not True:
+def validate_submission_readiness(
+    model: dict, enabled: str | None, allow_unvalidated: bool = False
+) -> None:
+    if model.get("paper_ready") is not True and not allow_unvalidated:
         reason = model.get("paper_ready_reason") or "model has not been approved"
-        raise RuntimeError(f"Model is not approved for paper trading: {reason}")
+        raise RuntimeError(
+            f"Model is not approved for paper trading: {reason}. "
+            "Use --allow-unvalidated-paper-model only for an explicitly approved experiment."
+        )
     if (enabled or "").strip().lower() != "true":
         raise RuntimeError(
             "Paper order submission is disabled. Set PAPER_TRADING_ENABLED=true "
@@ -73,14 +78,23 @@ def main() -> None:
         action="store_true",
         help="Submit the required market order to Alpaca paper trading; otherwise dry-run",
     )
+    parser.add_argument(
+        "--allow-unvalidated-paper-model",
+        action="store_true",
+        help="Allow experimental paper orders from a model not marked paper-ready",
+    )
     args = parser.parse_args()
     if args.notional <= 0:
         parser.error("--notional must be positive")
+    if args.allow_unvalidated_paper_model and not args.submit_paper_order:
+        parser.error("--allow-unvalidated-paper-model requires --submit-paper-order")
 
     agent, model = QLearningAgent.load(args.model)
     if args.submit_paper_order:
         validate_submission_readiness(
-            model, os.environ.get("PAPER_TRADING_ENABLED")
+            model,
+            os.environ.get("PAPER_TRADING_ENABLED"),
+            allow_unvalidated=args.allow_unvalidated_paper_model,
         )
     symbol = model["symbol"].upper()
     if "+" in symbol:
