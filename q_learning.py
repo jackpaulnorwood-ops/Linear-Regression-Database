@@ -167,9 +167,15 @@ def prepare_bars(bars: pd.DataFrame, require_next: bool = True) -> pd.DataFrame:
         day["volatility_12_pct"] = (
             day["return_1_pct"].rolling(12, min_periods=12).std()
         )
-        day["consecutive_history"] = (
-            gaps.rolling(12, min_periods=12).sum().eq(12)
-        )
+        volume_average_12 = day["volume"].rolling(12, min_periods=12).mean()
+        day["volume_ratio_12"] = day["volume"] / volume_average_12
+        sma_12 = close.rolling(12, min_periods=12).mean()
+        day["sma_distance_12_pct"] = (close / sma_12 - 1) * 100
+        low_12 = day["low"].rolling(12, min_periods=12).min()
+        high_12 = day["high"].rolling(12, min_periods=12).max()
+        range_12 = high_12 - low_12
+        day["range_position_12_pct"] = ((close - low_12) / range_12 * 100).where(range_12 > 0)
+        day["consecutive_history"] = gaps.rolling(12, min_periods=12).sum().eq(12)
         day["next_return_pct"] = (close.shift(-1) / close - 1) * 100
         day["next_bar_valid"] = day["timestamp"].shift(-1).sub(
             day["timestamp"]
@@ -269,6 +275,11 @@ class QLearningAgent:
             "discount": self.discount,
             "paper_ready": False,
             "paper_ready_reason": "Awaiting repeated held-out validation and explicit approval",
+            "state_count": len(self.q_values),
+            "long_preferred_state_count": sum(
+                1 for values in self.q_values.values()
+                if values[1] > values[0]
+            ),
         }
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
@@ -404,6 +415,7 @@ def run_trial(
     bins: dict[str, list[float]],
     args: argparse.Namespace,
     trial_log_path: Path,
+    validation_data: pd.DataFrame | None = None,
 ) -> dict[str, object]:
     trial_directory = run_directory / f"trial_{trial_number:04d}"
     trial_directory.mkdir()
@@ -463,6 +475,16 @@ def run_trial(
                     progress_callback=report_progress,
                 )
                 training_duration = time.perf_counter() - training_started
+                validation_report = None
+                if validation_data is not None and not validation_data.empty:
+                    validation_report = backtest(agent, validation_data, args.cost_bps)
+                    print(
+                        "Validation backtest: "
+                        f"net={validation_report['agent_return_pct']:.3f}%, "
+                        f"Sharpe={validation_report['sharpe_ratio']:.3f}, "
+                        f"trades={validation_report['trades']}",
+                        flush=True,
+                    )
                 report = backtest(agent, test_data, args.cost_bps)
                 random_report = backtest(
                     RandomPolicy(seed + 1_000_000), test_data, args.cost_bps
@@ -1199,6 +1221,18 @@ def main() -> None:
     )
     parser.add_argument("--cost-bps", type=float, default=5.0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--test-fraction",
+        type=float,
+        default=0.20,
+        help="Fraction of chronological sessions reserved for the final held-out test",
+    )
+    parser.add_argument(
+        "--validation-fraction",
+        type=float,
+        default=0.0,
+        help="Optional fraction of chronological sessions reserved for validation before test",
+    )
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("--trials must be at least 1")
@@ -1210,6 +1244,12 @@ def main() -> None:
         parser.error("--entry-bonus-bps cannot be negative")
     if not 0 <= args.epsilon_start <= 1 or not 0 <= args.epsilon_end <= 1:
         parser.error("--epsilon-start and --epsilon-end must be between 0 and 1")
+    if not 0.05 <= args.test_fraction < 1:
+        parser.error("--test-fraction must be at least 0.05 and less than 1")
+    if not 0 <= args.validation_fraction < 1:
+        parser.error("--validation-fraction must be between 0 and less than 1")
+    if args.validation_fraction + args.test_fraction >= 1:
+        parser.error("--validation-fraction plus --test-fraction must be less than 1")
 
     run_directory = create_run_directory(args.run_root)
     (run_directory / "analyses.md").write_text(
@@ -1249,16 +1289,28 @@ def main() -> None:
                     "At least two trading dates are required for a chronological split."
                 )
 
-            split_index = max(1, int(len(dates) * 0.8))
-            if split_index == len(dates):
-                split_index -= 1
-            train_dates = set(dates[:split_index])
+            test_index = max(1, int(len(dates) * (1 - args.test_fraction)))
+            validation_index = test_index
+            if args.validation_fraction > 0:
+                validation_index = max(
+                    1,
+                    int(len(dates) * (1 - args.test_fraction - args.validation_fraction)),
+                )
+                if validation_index >= test_index:
+                    validation_index = max(1, test_index - 1)
+
+            train_dates = set(dates[:validation_index])
+            validation_dates = set(dates[validation_index:test_index])
+            test_dates = set(dates[test_index:])
+
             training_data = samples.loc[samples["session_date"].isin(train_dates)]
-            test_data = samples.loc[~samples["session_date"].isin(train_dates)]
+            validation_data = samples.loc[samples["session_date"].isin(validation_dates)] if validation_dates else samples.iloc[0:0]
+            test_data = samples.loc[samples["session_date"].isin(test_dates)]
+
             bins = fit_feature_bins(training_data)
             print(
                 f"Data ready: {len(samples)} bars across {len(dates)} sessions; "
-                f"train={len(training_data)} bars, test={len(test_data)} bars."
+                f"train={len(training_data)} bars, validation={len(validation_data)} bars, test={len(test_data)} bars."
             )
 
             trial_summaries: list[dict[str, object]] = []
@@ -1272,6 +1324,7 @@ def main() -> None:
                     bins=bins,
                     args=args,
                     trial_log_path=trial_log_path,
+                    validation_data=validation_data,
                 )
                 trial_summaries.append(trial_result)
             generate_tuning_recommendations(run_directory, trial_summaries, args)

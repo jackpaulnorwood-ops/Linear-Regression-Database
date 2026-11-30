@@ -282,6 +282,22 @@ class QLearningTests(unittest.TestCase):
             _, metadata = QLearningAgent.load(path)
 
         self.assertFalse(metadata["paper_ready"])
+        self.assertEqual(metadata["state_count"], len(agent.q_values))
+        self.assertGreaterEqual(metadata["long_preferred_state_count"], 0)
+
+    def test_prepare_bars_creates_volume_ratio_feature(self):
+        prepared = prepare_bars(make_bars(40))
+
+        self.assertIn("volume_ratio_12", prepared.columns)
+        self.assertTrue(prepared["volume_ratio_12"].notna().all())
+
+    def test_prepare_bars_creates_trend_and_range_features(self):
+        prepared = prepare_bars(make_bars(40))
+
+        self.assertIn("sma_distance_12_pct", prepared.columns)
+        self.assertIn("range_position_12_pct", prepared.columns)
+        self.assertTrue(prepared["sma_distance_12_pct"].notna().all())
+        self.assertTrue(prepared["range_position_12_pct"].between(0, 100).all())
 
 
 if __name__ == "__main__":
