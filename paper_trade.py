@@ -83,6 +83,11 @@ def main() -> None:
         action="store_true",
         help="Allow experimental paper orders from a model not marked paper-ready",
     )
+    parser.add_argument(
+        "--require-market-open",
+        action="store_true",
+        help="Skip the decision unless Alpaca reports the regular market is open",
+    )
     args = parser.parse_args()
     if args.notional <= 0:
         parser.error("--notional must be positive")
@@ -110,16 +115,8 @@ def main() -> None:
             "Set APCA_API_KEY_ID and APCA_API_SECRET_KEY in your environment."
         )
 
-    bars = fetch_recent_bars(symbol, key, secret)
-    samples = prepare_bars(bars, require_next=False)
-    latest = samples.iloc[-1]
-    if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
-        raise RuntimeError("The most recent completed bar is stale; no decision was made.")
-
     try:
         from alpaca.trading.client import TradingClient
-        from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
-        from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
     except ImportError as exc:
         raise RuntimeError(
             "Alpaca support is not installed. Install the project requirements first."
@@ -127,6 +124,25 @@ def main() -> None:
 
     # paper=True is deliberate; this script has no live-trading mode.
     client = TradingClient(key, secret, paper=True)
+    if args.require_market_open or args.submit_paper_order:
+        if not client.get_clock().is_open:
+            print("Alpaca reports the market is closed; no decision or order was made.")
+            return
+
+    bars = fetch_recent_bars(symbol, key, secret)
+    samples = prepare_bars(bars, require_next=False)
+    latest = samples.iloc[-1]
+    if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
+        raise RuntimeError("The most recent completed bar is stale; no decision was made.")
+
+    try:
+        from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
+        from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
+    except ImportError as exc:
+        raise RuntimeError(
+            "Alpaca support is not installed. Install the project requirements first."
+        ) from exc
+
     positions = {position.symbol: position for position in client.get_all_positions()}
     position = positions.get(symbol)
     current_quantity = float(position.qty) if position else 0.0

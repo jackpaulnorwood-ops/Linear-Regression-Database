@@ -50,8 +50,13 @@ jobs:
           PAPER_TRADING_ENABLED: ${{ vars.PAPER_TRADING_ENABLED || 'false' }}
         run: |
           submit_flag=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.submit_order }}" = "true" ]; then
-            submit_flag="--submit-paper-order --manage-existing-position"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            submit_flag="--require-market-open"
+            if [ "$PAPER_TRADING_ENABLED" = "true" ]; then
+              submit_flag="$submit_flag --submit-paper-order --manage-existing-position --allow-unvalidated-paper-model"
+            fi
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.submit_order }}" = "true" ]; then
+            submit_flag="--submit-paper-order --manage-existing-position --require-market-open"
             if [ "${{ inputs.allow_unvalidated_model }}" = "true" ]; then
               submit_flag="$submit_flag --allow-unvalidated-paper-model"
             fi

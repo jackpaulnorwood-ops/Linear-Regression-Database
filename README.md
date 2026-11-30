@@ -241,7 +241,7 @@ PAPER_TRADING_ENABLED=false
 
 The `.env` file is Git-ignored. Every newly trained model has `paper_ready: false` until it is explicitly validated and approved. For an experimental run before validation, use both `--submit-paper-order` and `--allow-unvalidated-paper-model`; this does not change the model's readiness status. Paper submission still requires `PAPER_TRADING_ENABLED=true`. Keep the flag `false` except when you intentionally enable paper orders. Pooled models are rejected in both dry-run and submission modes because their output cannot be mapped safely to one account position.
 
-The `.github/workflows/paper-trader.yml` workflow runs a dry-run by schedule. Manual dispatch can submit an order after repository secrets and the `PAPER_TRADING_ENABLED=true` variable are configured; select the unvalidated-model option only for an explicitly approved experiment. Paper-trading success is not live-trading proof.
+The `.github/workflows/paper-trader.yml` workflow runs every two hours on weekdays (UTC). Scheduled runs submit paper orders when the repository variable `PAPER_TRADING_ENABLED=true`; otherwise they remain dry-run. Scheduled runs skip decisions when Alpaca reports the regular market is closed. Scheduled submissions allow the unvalidated model for this experiment. Manual dispatch can also submit an order when `submit_order` is enabled and the repository variable and secrets are configured; select the unvalidated-model option for this experiment. Paper-trading success is not live-trading proof.
 
 ## Tests and migration
 
