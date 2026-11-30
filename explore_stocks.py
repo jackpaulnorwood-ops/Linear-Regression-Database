@@ -35,11 +35,6 @@ def find_database() -> Path:
 
 
 DB_PATH = find_database()
-if not DB_PATH.is_file():
-    raise FileNotFoundError(
-        "Cannot find intraday_5m.sqlite. Set STOCK_DB_PATH to the full database "
-        "path, place it beside explore_stocks.py, or connect to the classroom NAS."
-    )
 
 if DB_PATH == NETWORK_DB_PATH:
     DB_URI = "file:////192.168.1.95/CS-CLASSROOM/intraday_5m.sqlite?mode=ro&immutable=1"
