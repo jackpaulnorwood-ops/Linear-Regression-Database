@@ -968,7 +968,11 @@ def backtest(
         from portfolio_backtest import backtest_pooled
 
         return backtest_pooled(
-            agent, test_data, transaction_cost_bps, max_positions
+            agent,
+            test_data,
+            transaction_cost_bps,
+            max_positions,
+            is_random_policy=isinstance(agent, RandomPolicy),
         )
 
     costs_pct = transaction_cost_bps / 100

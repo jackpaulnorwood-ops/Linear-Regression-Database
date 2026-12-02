@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 
 
-def backtest_pooled(agent, test_data: pd.DataFrame, transaction_cost_bps: float, max_positions: int):
+def backtest_pooled(
+    agent,
+    test_data: pd.DataFrame,
+    transaction_cost_bps: float,
+    max_positions: int,
+    is_random_policy: bool = False,
+):
     from q_learning import RandomPolicy, state_key
 
     if max_positions < 1:
@@ -50,7 +56,7 @@ def backtest_pooled(agent, test_data: pd.DataFrame, transaction_cost_bps: float,
         scores: dict[str, float] = {}
         for symbol, row in rows.items():
             current_state = int(symbol in positions)
-            if isinstance(agent, RandomPolicy):
+            if is_random_policy:
                 if agent.predict(row, current_state):
                     scores[symbol] = float(agent.rng.random())
             else:

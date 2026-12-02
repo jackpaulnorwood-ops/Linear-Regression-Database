@@ -127,6 +127,10 @@ class QLearningTests(unittest.TestCase):
         self.assertAlmostEqual(limited_report["agent_return_pct"], 9.895, places=3)
         self.assertEqual(limited_report["entries"], 1)
 
+        random_report = backtest(RandomPolicy(17), pd.DataFrame(rows))
+        self.assertTrue(pd.notna(random_report["agent_return_pct"]))
+        self.assertGreaterEqual(random_report["trades"], 0)
+
     def test_entry_bonus_only_changes_training_entry_reward(self):
         entry_without_bonus = training_reward(0, 1, 0.0, 5.0, 0.0, False)
         entry_with_bonus = training_reward(0, 1, 0.0, 5.0, 2.0, False)
