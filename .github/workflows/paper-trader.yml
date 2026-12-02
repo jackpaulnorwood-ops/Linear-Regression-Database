@@ -55,10 +55,13 @@ jobs:
             if [ "$PAPER_TRADING_ENABLED" = "true" ]; then
               submit_flag="$submit_flag --submit-paper-order --manage-existing-position --allow-unvalidated-paper-model"
             fi
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.submit_order }}" = "true" ]; then
-            submit_flag="--submit-paper-order --manage-existing-position --require-market-open"
-            if [ "${{ inputs.allow_unvalidated_model }}" = "true" ]; then
-              submit_flag="$submit_flag --allow-unvalidated-paper-model"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            submit_flag="--require-market-open --duration-minutes 15 --decision-interval-seconds 300"
+            if [ "${{ inputs.submit_order }}" = "true" ]; then
+              submit_flag="$submit_flag --submit-paper-order --manage-existing-position"
+              if [ "${{ inputs.allow_unvalidated_model }}" = "true" ]; then
+                submit_flag="$submit_flag --allow-unvalidated-paper-model"
+              fi
             fi
           fi
           python paper_trade.py --model q_learning_model.json --notional 100 --max-exposure 100 --max-positions 10 $submit_flag
