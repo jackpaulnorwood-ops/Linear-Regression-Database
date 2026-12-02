@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -45,6 +46,10 @@ def calculate_entry_notional(
     if entries <= 0 or available_exposure <= 0:
         return 0.0
     return min(per_order_cap, available_exposure / entries)
+
+
+def is_new_completed_bar(symbol: str, timestamp: pd.Timestamp, last_seen: dict[str, pd.Timestamp]) -> bool:
+    return symbol not in last_seen or timestamp > last_seen[symbol]
 
 
 def fetch_recent_bars(symbol: str, key: str, secret: str) -> pd.DataFrame:
@@ -121,6 +126,18 @@ def main() -> None:
         action="store_true",
         help="Skip the decision unless Alpaca reports the regular market is open",
     )
+    parser.add_argument(
+        "--duration-minutes",
+        type=float,
+        default=0.0,
+        help="Keep checking for new completed bars for this many minutes (default: one decision)",
+    )
+    parser.add_argument(
+        "--decision-interval-seconds",
+        type=int,
+        default=300,
+        help="Wait this long between checks in continuous mode (default: 300 seconds)",
+    )
     args = parser.parse_args()
     if args.notional <= 0:
         parser.error("--notional must be positive")
@@ -128,6 +145,10 @@ def main() -> None:
         parser.error("--max-exposure must be positive")
     if args.max_positions < 1:
         parser.error("--max-positions must be at least 1")
+    if args.duration_minutes < 0:
+        parser.error("--duration-minutes cannot be negative")
+    if not 1 <= args.decision_interval_seconds <= 300:
+        parser.error("--decision-interval-seconds must be between 1 and 300")
     if args.allow_unvalidated_paper_model and not args.submit_paper_order:
         parser.error("--allow-unvalidated-paper-model requires --submit-paper-order")
 
@@ -161,7 +182,7 @@ def main() -> None:
 
     # paper=True is deliberate; this script has no live-trading mode.
     client = TradingClient(key, secret, paper=True)
-    if args.require_market_open or args.submit_paper_order:
+    if args.require_market_open or args.submit_paper_order or args.duration_minutes:
         if not client.get_clock().is_open:
             print("Alpaca reports the market is closed; no decision or order was made.")
             return
@@ -183,112 +204,145 @@ def main() -> None:
         print("No model symbols are currently active and eligible; no decision was made.")
         return
 
-    positions = {position.symbol: position for position in client.get_all_positions()}
-    for symbol, position in positions.items():
-        if float(position.qty) < 0:
-            raise RuntimeError(f"Unexpected short position in {symbol}; refusing to trade.")
+    last_seen_bars: dict[str, pd.Timestamp] = {}
+    deadline = time.monotonic() + args.duration_minutes * 60
+    cycle_number = 0
+    while True:
+        if args.duration_minutes and time.monotonic() >= deadline:
+            break
+        if args.require_market_open or args.submit_paper_order or args.duration_minutes:
+            if not client.get_clock().is_open:
+                print("Alpaca reports the market is closed; ending the session.")
+                break
 
-    open_orders = client.get_orders(
-        filter=GetOrdersRequest(status=QueryOrderStatus.OPEN)
-    )
-    if open_orders:
-        raise RuntimeError("Open account orders exist; refusing to rebalance the portfolio.")
+        positions = {position.symbol: position for position in client.get_all_positions()}
+        for symbol, position in positions.items():
+            if float(position.qty) < 0:
+                raise RuntimeError(f"Unexpected short position in {symbol}; refusing to trade.")
 
-    samples_by_symbol = {}
-    signal_edges = {}
-    for symbol in live_symbols:
-        try:
-            samples = prepare_bars(fetch_recent_bars(symbol, key, secret), require_next=False)
-        except (RuntimeError, ValueError) as exc:
-            print(f"Skipping {symbol}: {exc}")
-            continue
-        latest = samples.iloc[-1]
-        if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
-            print(f"Skipping {symbol}: most recent completed bar is stale.")
-            continue
-        samples_by_symbol[symbol] = latest
-        position = positions.get(symbol)
-        current_state = int(float(position.qty) > 0) if position else 0
-        values = agent.values(state_key(latest, current_state, agent.bins))
-        if values[1] > values[0]:
-            signal_edges[symbol] = values[1] - values[0]
-
-    unmanaged_count = sum(symbol not in samples_by_symbol for symbol in positions)
-    target_limit = max(0, args.max_positions - unmanaged_count)
-    target_symbols = set(select_target_symbols(signal_edges, target_limit))
-    current_exposure = 0.0
-    for symbol, position in positions.items():
-        try:
-            current_exposure += abs(float(position.market_value))
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError(f"Cannot determine current market value for {symbol}.") from exc
-
-    sell_symbols = sorted(
-        symbol for symbol in samples_by_symbol
-        if symbol in positions and symbol not in target_symbols
-    )
-    if sell_symbols and not args.manage_existing_position and args.submit_paper_order:
-        raise RuntimeError(
-            "The model wants to close positions in " + ", ".join(sell_symbols)
-            + "; confirm this is a dedicated bot account and enable position management."
+        open_orders = client.get_orders(
+            filter=GetOrdersRequest(status=QueryOrderStatus.OPEN)
         )
+        if open_orders:
+            print("Open account orders exist; skipping this decision cycle.")
+        else:
+            samples_by_symbol = {}
+            signal_edges = {}
+            for symbol in live_symbols:
+                try:
+                    samples = prepare_bars(
+                        fetch_recent_bars(symbol, key, secret), require_next=False
+                    )
+                except (RuntimeError, ValueError) as exc:
+                    print(f"Skipping {symbol}: {exc}")
+                    continue
+                latest = samples.iloc[-1]
+                if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
+                    print(f"Skipping {symbol}: most recent completed bar is stale.")
+                    continue
+                if not is_new_completed_bar(symbol, latest["timestamp"], last_seen_bars):
+                    continue
+                last_seen_bars[symbol] = latest["timestamp"]
+                samples_by_symbol[symbol] = latest
+                position = positions.get(symbol)
+                current_state = int(float(position.qty) > 0) if position else 0
+                values = agent.values(state_key(latest, current_state, agent.bins))
+                if values[1] > values[0]:
+                    signal_edges[symbol] = values[1] - values[0]
 
-    print("Account mode: Alpaca paper trading")
-    print(f"Model symbols: {len(symbols)}; eligible live symbols: {len(live_symbols)}")
-    print(f"Fresh decisions: {len(samples_by_symbol)}; target long positions: {len(target_symbols)}")
-    print(f"Current account exposure: ${current_exposure:.2f} / ${args.max_exposure:.2f}")
-    if target_symbols:
-        print("Target longs: " + ", ".join(sorted(target_symbols)))
-    if sell_symbols:
-        print("Target exits: " + ", ".join(sell_symbols))
+            if not samples_by_symbol:
+                print("No new completed bars; no decision this cycle.")
+            else:
+                unmanaged_count = sum(symbol not in samples_by_symbol for symbol in positions)
+                target_limit = max(0, args.max_positions - unmanaged_count)
+                target_symbols = set(select_target_symbols(signal_edges, target_limit))
+                current_exposure = 0.0
+                for symbol, position in positions.items():
+                    try:
+                        current_exposure += abs(float(position.market_value))
+                    except (TypeError, ValueError) as exc:
+                        raise RuntimeError(
+                            f"Cannot determine current market value for {symbol}."
+                        ) from exc
 
-    new_targets = [
-        symbol for symbol in sorted(target_symbols, key=lambda item: (-signal_edges[item], item))
-        if symbol not in positions
-    ]
-    available_exposure = max(0.0, args.max_exposure - current_exposure)
-    available_slots = max(0, args.max_positions - len(positions))
-    entry_notional = calculate_entry_notional(
-        available_exposure, len(new_targets), available_slots, args.notional
-    )
-    if not args.submit_paper_order:
-        print("Dry run only. Re-run with --submit-paper-order to submit paper orders.")
-        if new_targets and entry_notional >= 1.0:
-            print(f"Proposed entry size: ${entry_notional:.2f} per new position")
-        return
+                sell_symbols = sorted(
+                    symbol for symbol in samples_by_symbol
+                    if symbol in positions and symbol not in target_symbols
+                )
+                if sell_symbols and not args.manage_existing_position and args.submit_paper_order:
+                    raise RuntimeError(
+                        "The model wants to close positions in " + ", ".join(sell_symbols)
+                        + "; confirm this is a dedicated bot account and enable position management."
+                    )
 
-    submitted_orders = []
-    for symbol in sell_symbols:
-        order = MarketOrderRequest(
-            symbol=symbol,
-            qty=float(positions[symbol].qty),
-            side=OrderSide.SELL,
-            type=OrderType.MARKET,
-            time_in_force=TimeInForce.DAY,
-        )
-        submitted_orders.append(client.submit_order(order))
+                cycle_number += 1
+                print(f"Decision cycle {cycle_number}; account mode: Alpaca paper trading")
+                print(f"Model symbols: {len(symbols)}; eligible live symbols: {len(live_symbols)}")
+                print(f"Fresh decisions: {len(samples_by_symbol)}; target long positions: {len(target_symbols)}")
+                print(f"Current account exposure: ${current_exposure:.2f} / ${args.max_exposure:.2f}")
+                if target_symbols:
+                    print("Target longs: " + ", ".join(sorted(target_symbols)))
+                if sell_symbols:
+                    print("Target exits: " + ", ".join(sell_symbols))
 
-    if entry_notional < 1.0:
-        if new_targets:
-            print("Exposure or position limits leave less than $1 per new position; no buys submitted.")
-    else:
-        for symbol in new_targets[:available_slots]:
-            order = MarketOrderRequest(
-                symbol=symbol,
-                notional=round(entry_notional, 2),
-                side=OrderSide.BUY,
-                type=OrderType.MARKET,
-                time_in_force=TimeInForce.DAY,
-            )
-            submitted_orders.append(client.submit_order(order))
+                new_targets = [
+                    symbol for symbol in sorted(
+                        target_symbols, key=lambda item: (-signal_edges[item], item)
+                    )
+                    if symbol not in positions
+                ]
+                available_exposure = max(0.0, args.max_exposure - current_exposure)
+                available_slots = max(0, args.max_positions - len(positions))
+                entry_notional = calculate_entry_notional(
+                    available_exposure, len(new_targets), available_slots, args.notional
+                )
+                if not args.submit_paper_order:
+                    print("Dry run only. Re-run with --submit-paper-order to submit paper orders.")
+                    if new_targets and entry_notional >= 1.0:
+                        print(f"Proposed entry size: ${entry_notional:.2f} per new position")
+                else:
+                    submitted_orders = []
+                    for symbol in sell_symbols:
+                        order = MarketOrderRequest(
+                            symbol=symbol,
+                            qty=float(positions[symbol].qty),
+                            side=OrderSide.SELL,
+                            type=OrderType.MARKET,
+                            time_in_force=TimeInForce.DAY,
+                        )
+                        submitted_orders.append(client.submit_order(order))
 
-    if not submitted_orders:
-        print("No order needed.")
-    for submitted in submitted_orders:
-        print(
-            f"Paper order submitted: symbol={submitted.symbol}, "
-            f"id={submitted.id}, status={submitted.status}"
-        )
+                    if entry_notional < 1.0:
+                        if new_targets:
+                            print("Exposure or position limits leave less than $1 per new position; no buys submitted.")
+                    else:
+                        for symbol in new_targets[:available_slots]:
+                            order = MarketOrderRequest(
+                                symbol=symbol,
+                                notional=round(entry_notional, 2),
+                                side=OrderSide.BUY,
+                                type=OrderType.MARKET,
+                                time_in_force=TimeInForce.DAY,
+                            )
+                            submitted_orders.append(client.submit_order(order))
+
+                    if not submitted_orders:
+                        print("No order needed.")
+                    for submitted in submitted_orders:
+                        print(
+                            f"Paper order submitted: symbol={submitted.symbol}, "
+                            f"id={submitted.id}, status={submitted.status}"
+                        )
+
+        if not args.duration_minutes:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(args.decision_interval_seconds, remaining))
+
+    if args.duration_minutes:
+        print(f"Continuous session ended after {cycle_number} decision cycles.")
 
 
 if __name__ == "__main__":

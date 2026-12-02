@@ -28,7 +28,7 @@ permissions:
 jobs:
   decision:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
         run: |
           submit_flag=""
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            submit_flag="--require-market-open"
+            submit_flag="--require-market-open --duration-minutes 15 --decision-interval-seconds 300"
             if [ "$PAPER_TRADING_ENABLED" = "true" ]; then
               submit_flag="$submit_flag --submit-paper-order --manage-existing-position --allow-unvalidated-paper-model"
             fi

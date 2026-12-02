@@ -1,13 +1,26 @@
 import unittest
 
+import pandas as pd
+
 from paper_trade import (
     calculate_entry_notional,
+    is_new_completed_bar,
     select_target_symbols,
     validate_submission_readiness,
 )
 
 
 class PaperTradeReadinessTests(unittest.TestCase):
+    def test_continuous_mode_only_processes_new_completed_bars(self):
+        timestamp = pd.Timestamp("2026-12-02T15:00:00Z")
+        last_seen = {"AAPL": timestamp}
+
+        self.assertFalse(is_new_completed_bar("AAPL", timestamp, last_seen))
+        self.assertTrue(
+            is_new_completed_bar("AAPL", timestamp + pd.Timedelta(minutes=5), last_seen)
+        )
+        self.assertTrue(is_new_completed_bar("MSFT", timestamp, last_seen))
+
     def test_targets_are_ranked_and_limited(self):
         self.assertEqual(
             select_target_symbols({"AAPL": 0.1, "MSFT": 0.5, "NVDA": -0.1}, 1),
