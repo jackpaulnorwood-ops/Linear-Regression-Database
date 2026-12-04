@@ -156,3 +156,9 @@ Source: `runs/run_20261121_062003/`
 - A further seed check (30-34) on the three later windows found that the unfiltered 40-bps individual models averaged -0.447%, median -0.301%, with four positive results out of 15; most windows traded sparsely (`runs/run_20261204_201438/`). This is not a new time-period holdout.
 - Also tested a 10-bps training penalty (`runs/run_20261204_200232/`), a cross-sectional market entry filter (`runs/run_20261204_200103/`), and three rather than five training-only quantile bins per feature (`runs/run_20261204_200822/` and `runs/run_20261204_200946/`). None established consistently positive, active returns across windows and seeds. Entry thresholds, market filtering, volume filtering, and ensembles are research-only and are not enabled in the paper trader.
 - Decision: no candidate is promoted. Historical data was repeatedly inspected, the universe was selected using later information, and the simulator assumes fixed transaction costs and next-bar-close fills rather than measured broker executions. A prospective, untouched period, realistic execution monitoring, and repeatability remain necessary. None of these outcomes guarantees future returns.
+
+## User-requested paper experiment
+
+- On 2026-12-04, at the user's request, the local active model was replaced with `runs/run_20261204_200350/fold_1_ensemble.json`, the unfiltered candidate whose exploratory replay returned +10.212% in one historical window. This is not a validated or expected future return.
+- The previous active model is archived at `q_learning_model_archive/q_learning_model_before_20261204_200350_20261204T201838Z.json`. The replacement remains marked `paper_ready: false`; existing explicit unvalidated-paper and paper-order safeguards are unchanged.
+- This local replacement does not update GitHub Actions until the model is committed and pushed.
