@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from scheduled_backtest import scheduled_backtest
 from q_learning import (
     FEATURES,
     QLearningAgent,
@@ -44,6 +45,67 @@ def make_bars(count: int = 40) -> pd.DataFrame:
 
 
 class QLearningTests(unittest.TestCase):
+    def test_scheduled_backtest_holds_overnight_and_fills_next_bar(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        agent.q_values["1,1,1,1,0"] = [0.0, 1.0]
+        agent.q_values["1,1,1,1,1"] = [1.0, 0.0]
+        rows = []
+        for timestamp, price in [("2025-01-02T15:55Z", 100),
+                                 ("2025-01-02T16:00Z", 100),
+                                 ("2025-01-03T15:55Z", 110),
+                                 ("2025-01-03T16:00Z", 120)]:
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(timestamp=pd.Timestamp(timestamp), symbol="AAA", close=price)
+            rows.append(row)
+        report = scheduled_backtest(agent, pd.DataFrame(rows), cost_bps=0)
+        self.assertEqual(report["entries"], 1)
+        self.assertEqual(len(report["trades"]), 1)
+        self.assertAlmostEqual(report["return_pct"], 20.0)
+        self.assertEqual(report["trades"][0]["holding_hours"], 24.0)
+
+    def test_scheduled_backtest_costs_and_entry_threshold(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        agent.q_values["1,1,1,1,0"] = [0.0, 0.01]
+        agent.q_values["1,1,1,1,1"] = [1.0, 0.0]
+        rows = []
+        for timestamp in ("2025-01-02T15:55Z", "2025-01-02T16:00Z",
+                  "2025-01-02T16:05Z"):
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(timestamp=pd.Timestamp(timestamp), symbol="AAA", close=100.0)
+            rows.append(row)
+        bars = pd.DataFrame(rows)
+        report = scheduled_backtest(agent, bars, cost_bps=5)
+        self.assertEqual(report["entries"], 1)
+        self.assertEqual(len(report["trades"]), 1)
+        self.assertAlmostEqual(report["return_pct"], -0.09995, places=4)
+        self.assertAlmostEqual(report["buy_hold_return_pct"], -0.049975, places=4)
+        self.assertAlmostEqual(report["cost_dollars"], 0.09995, places=4)
+        filtered = scheduled_backtest(agent, bars, cost_bps=5, min_edge=0.02)
+        self.assertEqual(filtered["entries"], 0)
+        self.assertEqual(filtered["return_pct"], 0)
+        bars["volume_ratio_12"] = 0.5
+        volume_filtered = scheduled_backtest(agent, bars, cost_bps=5, min_entry_volume_ratio=1.0)
+        self.assertEqual(volume_filtered["entries"], 0)
+        bars["volume_ratio_12"] = [1.5, 0.5, 0.5]
+        volume_entry = scheduled_backtest(agent, bars, cost_bps=5, min_entry_volume_ratio=1.0)
+        self.assertEqual(len(volume_entry["trades"]), 1)
+
+    def test_scheduled_backtest_skips_market_close_and_missing_fill_bar(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        agent.q_values["1,1,1,1,0"] = [0.0, 1.0]
+        rows = []
+        for timestamp in ("2025-11-28T15:55Z", "2025-11-28T16:05Z",
+                  "2025-11-28T17:55Z"):
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(timestamp=pd.Timestamp(timestamp), symbol="AAA", close=100.0)
+            rows.append(row)
+        report = scheduled_backtest(agent, pd.DataFrame(rows), cost_bps=0)
+        self.assertEqual(report["entries"], 0)
+        self.assertEqual(report["decisions"], 2)
+
     def test_load_symbols_file_normalizes_and_deduplicates(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "universe.json"

@@ -6,6 +6,7 @@ import pandas as pd
 from alpaca.trading.enums import OrderSide, TimeInForce
 
 import paper_trade
+from paper_report import build_report
 from paper_trade import (
     calculate_entry_notional,
     is_new_completed_bar,
@@ -15,6 +16,37 @@ from paper_trade import (
 
 
 class PaperTradeReadinessTests(unittest.TestCase):
+    def test_paper_report_reads_account_without_submitting_orders(self):
+        client = unittest.mock.Mock()
+        client.get_account.return_value = SimpleNamespace(equity="101", cash="51")
+        client.get_all_positions.return_value = [SimpleNamespace(
+            symbol="AAPL", qty="0.5", market_value="50", unrealized_pl="1")]
+        client.get_portfolio_history.return_value = SimpleNamespace(
+            timestamp=[100, 200], equity=[100, 101], profit_loss=[0, 1],
+            profit_loss_pct=[0, 0.01])
+        client.get_orders.return_value = [SimpleNamespace(
+            symbol="AAPL", side=OrderSide.BUY, filled_qty="0.5",
+            filled_avg_price="98", filled_at=None)]
+
+        report = build_report(client)
+
+        self.assertEqual(report["history_profit_loss_pct"], 1.0)
+        self.assertEqual(report["positions"][0]["market_value"], 50.0)
+        self.assertEqual(report["recent_filled_orders"][0]["side"], "buy")
+        client.submit_order.assert_not_called()
+
+    def test_paper_report_handles_empty_history(self):
+        client = unittest.mock.Mock()
+        client.get_account.return_value = SimpleNamespace(equity="100", cash="100")
+        client.get_all_positions.return_value = []
+        client.get_orders.return_value = []
+        client.get_portfolio_history.return_value = SimpleNamespace(
+            timestamp=[], equity=[], profit_loss=[], profit_loss_pct=[])
+        report = build_report(client)
+        self.assertIsNone(report["history_profit_loss_pct"])
+        self.assertEqual(report["recent_filled_orders"], [])
+        client.submit_order.assert_not_called()
+
     def test_paper_session_can_buy_then_sell_same_day(self):
         now = pd.Timestamp.now(tz="UTC").floor("5min")
         bars = [

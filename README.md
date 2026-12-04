@@ -50,6 +50,34 @@ churn and is not profit. The log records the configured bonus for each trial.
 The trainer uses CPU-based tabular Q-learning. Its sequential lookup-table
 updates do not benefit from GPU acceleration, so the GPU is not used.
 
+## Scheduled-trader research
+
+Run an expanding-window experiment without replacing the active model:
+
+```bash
+python walk_forward.py --db /path/to/intraday_5m.sqlite --start 2026-03-01 --end 2026-11-01 --episodes 3
+```
+
+The end date is exclusive. The run saves each model, configuration, per-bar
+equity, trade records, and a summary under a new `runs/` directory. It compares
+cash, equal-dollar buy-and-hold, the base policy, a 0.02 percentage-point
+Q-value entry threshold, and an entry filter requiring current volume at least
+the 12-bar average. The two filters are research-only and are not deployed.
+The final reserved sessions are not evaluated, but are only truly untouched if
+they were also excluded from all earlier research and model selection.
+
+This simulator approximates scheduled starts at even UTC hours and checks at
+minutes 0, 5, and 10 while the market is open. It preserves overnight positions,
+uses a $100 starting account and exposure target, fills at the next bar's close,
+and charges 5 bps on each side by default. Buy-and-hold pays an entry cost and
+is marked to market without an assumed exit. It cannot reproduce delayed workflow
+starts, IEX coverage, stale bars, order latency, partial fills, market spreads,
+corporate actions, outside account activity, or actual broker execution. The
+observed end of each session is used as a market-close proxy. Re-run with
+`--cost-bps 15` for a simple cost stress test; neither cost is a calibrated fill
+model. A current stock universe used in past periods creates survivorship bias.
+These comparisons are exploratory, not proof of profitability.
+
 To run one decision against Alpaca:
 
 1. Install the dependencies in `requirements.txt`.
@@ -66,6 +94,14 @@ For VS Code debugging, create a workspace-root `.env` file containing
 `PAPER_TRADING_ENABLED=false`, then select the **Debug paper trader**
 configuration. Keep the flag `false` unless you explicitly intend to submit a
 paper order. The `.env` file is Git-ignored; never commit or share it.
+
+With the same credentials exported in your environment, run
+`python paper_report.py --period 1M` to read paper-account equity, account-level
+history, positions, and filled quantities from the latest 100 closed orders.
+It never submits orders. The account-level return includes all account activity
+and cash flows and is not the return on the bot's $100 exposure target. This
+report does not attribute fills to a particular model or calculate round-trip
+strategy P&L.
 
 `paper_trade.py` constructs its trading client with Alpaca's paper mode and
 requests historical bars from Alpaca's IEX feed, avoiding the SIP data

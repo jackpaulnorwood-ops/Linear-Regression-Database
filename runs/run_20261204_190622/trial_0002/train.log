@@ -1,0 +1,38 @@
+Trial 2/2 started: 2026-12-04T19:10:41.091098+00:00
+Symbol: AAPL+ABBV+AMD+AMT+AMZN+BABA+BAC+BMY+C+CAT+CCL+CMCSA+CSCO+CSX+CVS+CVX+DIS+DUK+F+FCX+GM+GOOG+GOOGL+HD+INTC+JNJ+JPM+KO+MARA+MRK+MSFT+MU+NCLH+NEE+NKE+NVDA+PFE+PG+PLTR+SBUX+SCHW+SLB+TSLA+TSM+UBER+UPS+V+VZ+WFC+WMT+XOM; compute device: CPU
+Tabular Q-learning uses sequential table updates; GPU execution is not used.
+Episodes: 10; seed: 21; epsilon: 1.0 -> 0.05; transaction cost: 5.0 bps; entry bonus: 0.0 bps
+Training: 162 sessions, 420327 bars (2025-12-05 to 2026-07-30)
+Test: 50 sessions, 155885 bars (2026-09-24 to 2026-12-03)
+Training progress: episode 1/10 (10%), epsilon=1.000, elapsed=0.3 min, ETA=2.3 min
+Training progress: episode 2/10 (20%), epsilon=0.894, elapsed=0.5 min, ETA=2.0 min
+Training progress: episode 3/10 (30%), epsilon=0.789, elapsed=0.7 min, ETA=1.7 min
+Training progress: episode 4/10 (40%), epsilon=0.683, elapsed=1.0 min, ETA=1.5 min
+Training progress: episode 5/10 (50%), epsilon=0.578, elapsed=1.2 min, ETA=1.2 min
+Training progress: episode 6/10 (60%), epsilon=0.472, elapsed=1.5 min, ETA=1.0 min
+Training progress: episode 7/10 (70%), epsilon=0.367, elapsed=1.7 min, ETA=0.7 min
+Training progress: episode 8/10 (80%), epsilon=0.261, elapsed=2.0 min, ETA=0.5 min
+Training progress: episode 9/10 (90%), epsilon=0.156, elapsed=2.2 min, ETA=0.2 min
+Training progress: episode 10/10 (100%), epsilon=0.050, elapsed=2.5 min, ETA=0.0 min
+Validation backtest: net=0.000%, Sharpe=0.000, trades=0
+
+=== Held-out backtest ===
+Net result: LOSS (-0.03%)
+Buy-and-hold return: -1.89%
+Random flat/long return: -91.39%
+Annualized Sharpe: -2.245
+Random baseline Sharpe: -89.866
+Maximum drawdown: 0.05%
+Completed trades: 1
+Entries: 1; exits: 1
+Win rate: 0.0%
+Average trades/session: 0.02
+Time in market: 0.0%
+Analysis: The learned policy beat the seeded random flat/long baseline. The policy completed 1 round-trip trades with 0.0% market exposure. Learned net return -0.031% versus random -91.387% and buy-and-hold -1.892%. This is one seed on one held-out period, not conclusive evidence of future performance.
+Epsilon: No universal optimum: epsilon is the training-time random-action chance, not decision quality. This run linearly decays the configured start to end; compare schedules across multiple seeds using validation data. Backtest prediction is greedy (epsilon=0).
+Sharpe: Annualized mean daily net return divided by daily return standard deviation (252 sessions/year, 0% risk-free rate); not prediction accuracy and not itself a comparison against random.
+Saved model: /home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/runs/run_20261204_190622/trial_0002/q_learning_model.json
+Past simulated performance does not establish future profitability.
+Trial summary appended to q_learning_pooled_trials.csv
+Trial analysis written to /home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/runs/run_20261204_190622/trial_0002/analysis.md
+Trial visualizations written to /home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/runs/run_20261204_190622/trial_0002/visualizations
