@@ -7,7 +7,7 @@ from q_learning import FEATURES, state_key
 
 
 def scheduled_backtest(agent, bars, cost_bps=5.0, max_positions=10, min_edge=0.0,
-                       min_entry_volume_ratio=None):
+                       min_entry_volume_ratio=None, min_market_return_pct=None):
     if (cost_bps < 0 or max_positions < 1 or min_edge < 0
             or (min_entry_volume_ratio is not None and min_entry_volume_ratio < 0)):
         raise ValueError("Costs and edge must be nonnegative and max_positions positive")
@@ -118,7 +118,9 @@ def scheduled_backtest(agent, bars, cost_bps=5.0, max_positions=10, min_edge=0.0
             volume = getattr(row, "volume_ratio_12", float("nan"))
             volume_allowed = (symbol in holdings or min_entry_volume_ratio is None
                               or (pd.notna(volume) and volume >= min_entry_volume_ratio))
-            if volume_allowed and edge > (0.0 if symbol in holdings else min_edge):
+            market_allowed = (symbol in holdings or min_market_return_pct is None
+                              or market_return >= min_market_return_pct)
+            if volume_allowed and market_allowed and edge > (0.0 if symbol in holdings else min_edge):
                 edges[symbol] = edge
                 entry_signals += int(symbol not in holdings)
         unmanaged = len(set(holdings) - set(fresh))

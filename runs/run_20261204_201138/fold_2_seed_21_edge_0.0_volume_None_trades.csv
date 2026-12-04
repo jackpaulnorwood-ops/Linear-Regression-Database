@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+CAT,2026-03-17 16:10:00+00:00,2026-03-17 16:15:00+00:00,0.08333333333333333,-0.3209829641709155,-0.1507609159436818,0.10309749208053591,0.06518195241076441,-0.034833221954455595

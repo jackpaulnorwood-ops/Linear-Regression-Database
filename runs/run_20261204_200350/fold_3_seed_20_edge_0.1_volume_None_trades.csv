@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+CMCSA,2026-09-23 18:10:00+00:00,2026-09-23 18:15:00+00:00,0.08333333333333333,0.19819910997892629,0.35250055078210885,0.19657553274105236,0.0658906215682098,-0.03412526111203906

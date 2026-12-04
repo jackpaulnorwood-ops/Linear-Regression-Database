@@ -66,6 +66,30 @@ the 12-bar average. The two filters are research-only and are not deployed.
 The final reserved sessions are not evaluated, but are only truly untouched if
 they were also excluded from all earlier research and model selection.
 
+For schedule-aware training with an anti-turnover penalty and an ensemble:
+
+```bash
+python walk_forward.py --db /path/to/intraday_5m.sqlite --start 2025-09-01 --end 2026-11-01 --training-mode scheduled --train-sessions 100 --fold-sessions 20 --folds 3 --reserve-sessions 20 --episodes 100 --seeds 20 21 22 --training-cost-bps 40 --cost-bps 5 --entry-edges 0 0.1 0.25 --ensemble
+```
+
+Training start, finish, and duration are recorded in each saved model and the
+summary. New walk-forward runs also write `training.csv` as training starts and
+completes, so an interrupted run can be identified. Timestamps are UTC; the
+training date range is recorded separately. Ensemble metadata records every
+member's training times and its own creation time.
+
+Scheduled training learns from one symbol at a time using the next-bar-close
+fill-to-fill return between decision windows, including overnight moves, and
+charges the configured training cost for position changes. A terminal exit is
+charged at the end of each symbol's training trajectory. This still does not
+train the full concurrent portfolio, model broker fills, or reproduce order
+competition. The larger training penalty is a tuning parameter, not the
+assumed evaluation cost. `--bins-per-feature` changes the number of quantile
+bins fitted to training data; `--min-market-return-pct` optionally filters
+entries by the mean recent return of available symbols. Thresholds, volume and
+market filters exist only in research: saved Q-table models do not encode them,
+and the paper trader is unchanged.
+
 This simulator approximates scheduled starts at even UTC hours and checks at
 minutes 0, 5, and 10 while the market is open. It preserves overnight positions,
 uses a $100 starting account and exposure target, fills at the next bar's close,

@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+HD,2026-04-23 18:10:00+00:00,2026-04-23 18:15:00+00:00,0.08333333333333333,-0.21376529705014882,-0.36233207636106046,0.18274371143677548,0.1492890294734872,0.04918979006374169

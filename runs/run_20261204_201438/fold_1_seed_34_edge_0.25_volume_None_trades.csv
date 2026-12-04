@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+AMZN,2026-08-03 16:10:00+00:00,2026-08-03 16:15:00+00:00,0.08333333333333333,0.021473023346075593,0.29725784039542624,0.22389412733029754,-0.08424008424007257,-0.1841059112423271

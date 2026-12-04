@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+CVX,2026-09-16 16:05:00+00:00,2026-09-16 16:10:00+00:00,0.08333333333333333,0.15549417531996146,0.1842273081556156,0.22664856464864547,0.047054394880485795,-0.052942660986454726

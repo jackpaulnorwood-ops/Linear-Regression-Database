@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+TSLA,2026-08-31 16:15:00+00:00,2026-08-31 18:05:00+00:00,1.8333333333333333,0.044667577679330384,0.09049525585476115,0.2898303552696136,0.3382894557359295,0.23800131035287553

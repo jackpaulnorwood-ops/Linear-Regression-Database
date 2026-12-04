@@ -1,0 +1,3 @@
+model,start,end_exclusive,min_entry_edge_pct,min_entry_volume_ratio,min_market_return_pct,completed_trades,average_net_trade_pct,average_holding_hours,losing_trades,return_pct,cash_return_pct,buy_hold_return_pct,max_drawdown_pct,entries,open_positions,cost_dollars,turnover_dollars,decisions,known_state_pct,nonzero_state_pct,entry_signals
+runs/run_20261204_200350/fold_2_ensemble.json,2026-08-07,2026-09-04,0.0,,,1,-0.1673144983957875,1.8333333333333333,1,-0.1673144983957826,0.0,1.3316571815196312,0.5563727966767673,1,0,0.29974932623076944,199.83288415384595,5868,99.93183367416496,99.93183367416496,1
+runs/run_20261204_200350/fold_2_ensemble.json,2026-08-07,2026-09-04,0.0,1.0,,0,,,0,0.0,0.0,1.3316571815196312,0.0,0,0,0.0,0.0,5868,99.93183367416496,99.93183367416496,0

@@ -1,0 +1,98 @@
+{
+  "start": "2025-09-01",
+  "end_exclusive": "2026-11-01",
+  "symbols": [
+    "AAPL",
+    "ABBV",
+    "AMD",
+    "AMT",
+    "AMZN",
+    "BABA",
+    "BAC",
+    "BMY",
+    "C",
+    "CAT",
+    "CCL",
+    "CMCSA",
+    "CSCO",
+    "CSX",
+    "CVS",
+    "CVX",
+    "DIS",
+    "DUK",
+    "F",
+    "FCX",
+    "GM",
+    "GOOG",
+    "GOOGL",
+    "HD",
+    "INTC",
+    "JNJ",
+    "JPM",
+    "KO",
+    "MARA",
+    "MRK",
+    "MSFT",
+    "MU",
+    "NCLH",
+    "NEE",
+    "NKE",
+    "NVDA",
+    "PFE",
+    "PG",
+    "PLTR",
+    "SBUX",
+    "SCHW",
+    "SLB",
+    "TSLA",
+    "TSM",
+    "UBER",
+    "UPS",
+    "V",
+    "VZ",
+    "WFC",
+    "WMT",
+    "XOM"
+  ],
+  "train_sessions": 100,
+  "fold_sessions": 20,
+  "folds": 3,
+  "reserve_sessions": 20,
+  "reserved_dates": [
+    "2026-10-05",
+    "2026-10-30"
+  ],
+  "episodes": 100,
+  "training_mode": "scheduled",
+  "bins_per_feature": 5,
+  "ensemble": true,
+  "seeds": [
+    30,
+    31,
+    32,
+    33,
+    34
+  ],
+  "cost_bps": 5.0,
+  "training_cost_bps": 40.0,
+  "min_market_return_pct": null,
+  "entry_variants": [
+    {
+      "min_edge_pct": 0.0,
+      "min_volume_ratio": null
+    },
+    {
+      "min_edge_pct": 0.1,
+      "min_volume_ratio": null
+    },
+    {
+      "min_edge_pct": 0.25,
+      "min_volume_ratio": null
+    },
+    {
+      "min_edge_pct": 0.0,
+      "min_volume_ratio": 1.0
+    }
+  ],
+  "warning": "Exploratory historical data may have been used in prior research; reserved dates are not necessarily untouched."
+}

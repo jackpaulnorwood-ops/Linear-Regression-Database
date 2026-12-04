@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+NKE,2026-09-09 18:10:00+00:00,2026-09-10 16:15:00+00:00,22.083333333333332,0.15049204955338788,0.3903095558546621,0.07760694457888388,-0.7773756869052351,-0.8765487246994219

@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+MRK,2026-04-16 18:05:00+00:00,2026-04-16 18:10:00+00:00,0.08333333333333333,-0.032087778312912985,-0.10823916525956045,0.0703356154094671,0.043342579750338395,-0.056650766156451926

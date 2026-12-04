@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+AMD,2026-03-20 18:10:00+00:00,2026-03-20 18:15:00+00:00,0.08333333333333333,-0.30600879867806563,-0.8293191637284703,0.16503379853535366,0.07758146053356008,-0.022446107143136995

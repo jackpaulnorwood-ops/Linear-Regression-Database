@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+F,2026-07-27 18:05:00+00:00,2026-07-27 18:15:00+00:00,0.16666666666666666,0.11496921787243221,0.13845621322257085,0.18149211029569462,0.2771042604780005,0.17687726971289397

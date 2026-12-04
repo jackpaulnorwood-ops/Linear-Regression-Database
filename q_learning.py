@@ -252,7 +252,8 @@ class QLearningAgent:
     def predict(self, row: pd.Series, position: int) -> int:
         return int(np.argmax(self.values(state_key(row, position, self.bins))))
 
-    def save(self, path: Path, symbol: str, transaction_cost_bps: float) -> None:
+    def save(self, path: Path, symbol: str, transaction_cost_bps: float,
+             training_metadata: dict | None = None) -> None:
         if path.exists():
             archive_directory = path.resolve().parent / "q_learning_model_archive"
             archive_directory.mkdir(parents=True, exist_ok=True)
@@ -281,6 +282,8 @@ class QLearningAgent:
                 if values[1] > values[0]
             ),
         }
+        if training_metadata is not None:
+            document["training"] = training_metadata
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
     @classmethod
@@ -494,6 +497,9 @@ def run_trial(
                     )
 
 
+                actual_training_started_at = datetime.now(timezone.utc)
+                actual_training_clock = time.perf_counter()
+                print(f"Training started: {actual_training_started_at.isoformat()}", flush=True)
                 agent = train_agent(
                     training_data,
                     bins,
@@ -505,6 +511,15 @@ def run_trial(
                     seed=seed,
                     progress_callback=report_progress,
                 )
+                actual_training_finished_at = datetime.now(timezone.utc)
+                training_metadata = {
+                    "started_at_utc": actual_training_started_at.isoformat(),
+                    "finished_at_utc": actual_training_finished_at.isoformat(),
+                    "duration_seconds": round(time.perf_counter() - actual_training_clock, 3),
+                    "train_start": str(min(train_dates)), "train_end": str(max(train_dates)),
+                    "seed": seed, "episodes": args.episodes, "mode": "per_bar_session",
+                }
+                print(f"Training finished: {actual_training_finished_at.isoformat()}")
                 training_duration = time.perf_counter() - training_started
                 validation_report = None
                 if validation_data is not None and not validation_data.empty:
@@ -520,7 +535,7 @@ def run_trial(
                 random_report = backtest(
                     RandomPolicy(seed + 1_000_000), test_data, args.cost_bps
                 )
-                agent.save(model_path, args.symbol, args.cost_bps)
+                agent.save(model_path, args.symbol, args.cost_bps, training_metadata)
 
                 if total_trials == 1:
                     active_path = args.model if args.model.is_absolute() else Path(__file__).resolve().parent / args.model

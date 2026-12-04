@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+JPM,2026-05-27 18:10:00+00:00,2026-05-28 16:05:00+00:00,21.916666666666668,-0.07243602357574375,0.3824203220807343,0.091426337342774,-0.046979865771812346,-0.14688293437172817

@@ -1,0 +1,2 @@
+symbol,entry_timestamp,exit_timestamp,holding_hours,entry_market_return_12_pct,entry_symbol_return_12_pct,entry_volatility_12_pct,gross_return_pct,net_return_pct
+PLTR,2026-08-24 16:15:00+00:00,2026-08-24 18:05:00+00:00,1.8333333333333333,0.20568300985150334,0.18647228343788846,0.2042187448066355,0.13263348007674924,-0.1673144983957875

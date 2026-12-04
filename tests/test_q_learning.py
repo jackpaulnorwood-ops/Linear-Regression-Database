@@ -8,6 +8,8 @@ from pathlib import Path
 import pandas as pd
 
 from scheduled_backtest import scheduled_backtest
+from walk_forward import (ensemble_agents, fit_research_bins, save_candidate,
+                          scheduled_training_events, train_scheduled_agent)
 from q_learning import (
     FEATURES,
     QLearningAgent,
@@ -45,6 +47,51 @@ def make_bars(count: int = 40) -> pd.DataFrame:
 
 
 class QLearningTests(unittest.TestCase):
+    def test_candidate_saves_training_timestamps(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        metadata = {"started_at_utc": "2026-12-04T10:00:00+00:00",
+                    "finished_at_utc": "2026-12-04T10:05:00+00:00"}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "candidate.json"
+            save_candidate(QLearningAgent(bins), path, ["AAPL"], 5.0, metadata)
+            agent, document = QLearningAgent.load(path)
+        self.assertEqual(document["training"], metadata)
+        self.assertEqual(agent.bins, bins)
+
+    def test_ensemble_averages_only_compatible_seed_models(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        first = QLearningAgent(bins)
+        second = QLearningAgent(bins)
+        first.q_values["state"] = [2.0, 4.0]
+        combined = ensemble_agents([first, second])
+        self.assertEqual(combined.q_values["state"], [1.0, 2.0])
+        with self.assertRaises(ValueError):
+            ensemble_agents([first, QLearningAgent({feature: [1.0] for feature in FEATURES})])
+
+    def test_research_bins_are_fit_from_training_data(self):
+        training = pd.DataFrame({feature: [0.0, 3.0, 6.0] for feature in FEATURES})
+        bins = fit_research_bins(training, 3)
+        self.assertEqual(bins[FEATURES[0]], [2.0, 4.0])
+        with self.assertRaises(ValueError):
+            fit_research_bins(training, 1)
+
+    def test_scheduled_training_events_use_next_bar_fills_and_overnight_return(self):
+        rows = []
+        for timestamp, price in [("2025-01-02T15:55Z", 90),
+                                 ("2025-01-02T16:00Z", 100),
+                                 ("2025-01-03T15:55Z", 110),
+                                 ("2025-01-03T16:00Z", 120)]:
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(timestamp=pd.Timestamp(timestamp), symbol="AAA", close=price)
+            rows.append(row)
+        events = scheduled_training_events(pd.DataFrame(rows))
+        self.assertEqual(len(events), 2)
+        self.assertAlmostEqual(events.iloc[0]["scheduled_return_pct"], 20.0)
+        self.assertTrue(pd.isna(events.iloc[-1]["scheduled_return_pct"]))
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = train_scheduled_agent(events, bins, 2, 5.0, 20)
+        self.assertTrue(agent.q_values)
+
     def test_scheduled_backtest_holds_overnight_and_fills_next_bar(self):
         bins = {feature: [0.0] for feature in FEATURES}
         agent = QLearningAgent(bins)
@@ -91,6 +138,11 @@ class QLearningTests(unittest.TestCase):
         bars["volume_ratio_12"] = [1.5, 0.5, 0.5]
         volume_entry = scheduled_backtest(agent, bars, cost_bps=5, min_entry_volume_ratio=1.0)
         self.assertEqual(len(volume_entry["trades"]), 1)
+        blocked_market = scheduled_backtest(agent, bars, cost_bps=5, min_market_return_pct=2.0)
+        self.assertEqual(blocked_market["entries"], 0)
+        bars.loc[1:, "return_12_pct"] = -1.0
+        permitted_entry = scheduled_backtest(agent, bars, cost_bps=5, min_market_return_pct=0.0)
+        self.assertEqual(len(permitted_entry["trades"]), 1)
 
     def test_scheduled_backtest_skips_market_close_and_missing_fill_bar(self):
         bins = {feature: [0.0] for feature in FEATURES}
@@ -316,6 +368,9 @@ class QLearningTests(unittest.TestCase):
             self.assertTrue(log_path.is_file())
             self.assertIn("Training progress: episode 2/2", log_path.read_text())
             self.assertTrue(model_path.is_file())
+            training_metadata = json.loads(model_path.read_text())["training"]
+            self.assertLessEqual(training_metadata["started_at_utc"], training_metadata["finished_at_utc"])
+            self.assertEqual(training_metadata["mode"], "per_bar_session")
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["compute_device"], "cpu")
             self.assertEqual(rows[0]["entry_bonus_bps"], "1.0")
