@@ -1,0 +1,6 @@
+Run directory: /home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/runs/run_20261204_185917
+Trials: 2; episodes per trial: 10
+Compute device: CPU (tabular Q-learning; GPU is not used)
+Symbol: AAPL+ABBV+AMD+AMT+AMZN+BABA+BAC+BMY+C+CAT+CCL+CMCSA+CSCO+CSX+CVS+CVX+DIS+DUK+F+FCX+GM+GOOG+GOOGL+HD+INTC+JNJ+JPM+KO+MARA+MRK+MSFT+MU+NCLH+NEE+NKE+NVDA+PFE+PG+PLTR+SBUX+SCHW+SLB+TSLA+TSM+UBER+UPS+V+VZ+WFC+WMT+XOM; base seed: 20
+Trial CSV: q_learning_pooled_trials.csv
+Loading bars from /home/compsci/Desktop/llama/llama_alpaca/intraday/data/intraday_5m.sqlite ...

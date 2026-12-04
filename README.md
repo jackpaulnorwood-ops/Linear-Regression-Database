@@ -252,6 +252,8 @@ The selector intersects active, tradable NYSE/Nasdaq listings with the local dat
 
 The `.github/workflows/paper-trader.yml` workflow runs every two hours on weekdays (UTC). Scheduled runs and manual dispatches stay active for up to 15 minutes and make decisions at most once per newly completed five-minute bar; they exit early if Alpaca reports the market is closed. Scheduled runs submit paper orders when the repository variable `PAPER_TRADING_ENABLED=true`; otherwise they are dry-run. Manual dispatches submit only when `submit_order` is enabled and the repository variable and secrets are configured; select the unvalidated-model option for this experiment. Scheduled submissions allow the unvalidated model. Paper-trading success is not live-trading proof.
 
+The paper trader can buy and later sell the same stock during the same market session when the model changes its target and position management is enabled. It does not force an exit at the end of a 15-minute run or before market close, so positions can remain open overnight. Alpaca's account and order restrictions still apply, and a model signal does not guarantee a fill or a profit.
+
 ## Tests and migration
 
 Run the automated tests:

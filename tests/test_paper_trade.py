@@ -1,7 +1,11 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
+from alpaca.trading.enums import OrderSide, TimeInForce
 
+import paper_trade
 from paper_trade import (
     calculate_entry_notional,
     is_new_completed_bar,
@@ -11,6 +15,57 @@ from paper_trade import (
 
 
 class PaperTradeReadinessTests(unittest.TestCase):
+    def test_paper_session_can_buy_then_sell_same_day(self):
+        now = pd.Timestamp.now(tz="UTC").floor("5min")
+        bars = [
+            pd.DataFrame({"timestamp": [now - pd.Timedelta(minutes=10)]}),
+            pd.DataFrame({"timestamp": [now - pd.Timedelta(minutes=5)]}),
+        ]
+        position = SimpleNamespace(symbol="AAPL", qty="1", market_value="100")
+        asset = SimpleNamespace(
+            symbol="AAPL", name="Apple Inc.", tradable=True,
+            exchange="NASDAQ", asset_class="us_equity",
+        )
+        agent = SimpleNamespace(bins={}, values=unittest.mock.Mock(side_effect=[[0, 1], [1, 0]]))
+        arguments = [
+            "paper_trade.py", "--submit-paper-order", "--manage-existing-position",
+            "--duration-minutes", "0.05", "--decision-interval-seconds", "1",
+        ]
+        with (
+            patch("sys.argv", arguments),
+            patch.dict("os.environ", {
+                "APCA_API_KEY_ID": "test", "APCA_API_SECRET_KEY": "test",
+                "PAPER_TRADING_ENABLED": "true",
+            }),
+            patch("paper_trade.QLearningAgent.load", return_value=(agent, {
+                "symbol": "AAPL", "paper_ready": True,
+            })),
+            patch("alpaca.trading.client.TradingClient") as client_class,
+            patch("paper_trade.fetch_recent_bars", return_value=pd.DataFrame()),
+            patch("paper_trade.prepare_bars", side_effect=bars),
+            patch("paper_trade.state_key", return_value="state"),
+            patch("paper_trade.time.monotonic", side_effect=[0, 0, 0, 1, 1, 3]),
+            patch("paper_trade.time.sleep"),
+        ):
+            client = client_class.return_value
+            client.get_clock.return_value = SimpleNamespace(is_open=True)
+            client.get_all_assets.return_value = [asset]
+            client.get_all_positions.side_effect = [[], [position]]
+            client.get_orders.return_value = []
+            client.submit_order.side_effect = [
+                SimpleNamespace(symbol="AAPL", id="buy", status="filled"),
+                SimpleNamespace(symbol="AAPL", id="sell", status="filled"),
+            ]
+
+            paper_trade.main()
+
+        client_class.assert_called_once_with("test", "test", paper=True)
+        orders = [call.args[0] for call in client.submit_order.call_args_list]
+        self.assertEqual([order.side for order in orders], [OrderSide.BUY, OrderSide.SELL])
+        self.assertTrue(all(order.symbol == "AAPL" for order in orders))
+        self.assertTrue(all(order.time_in_force == TimeInForce.DAY for order in orders))
+        self.assertEqual(orders[1].qty, 1)
+
     def test_continuous_mode_only_processes_new_completed_bars(self):
         timestamp = pd.Timestamp("2026-12-02T15:00:00Z")
         last_seen = {"AAPL": timestamp}
