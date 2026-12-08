@@ -302,3 +302,24 @@ Source: `runs/run_20261121_062003/`
 - See [FEATURE_SIGNAL_REPORT.md](FEATURE_SIGNAL_REPORT.md) for the full
   method, numerical results, execution assumptions, leakage limitations and
   a proposed prospective test. No configuration is promoted.
+
+## 2026-12-08: causal mean-reversion replay
+
+- Added a research-only replay of extreme intraday returns, SMA distance,
+  range position and a volatility-filtered reversal rule. Decisions do not
+  condition on whether future bars exist: submitted orders and positions are
+  carried to the next observed close when data is missing. This is an
+  assumed fill model, not measured execution.
+- All tested reversal rules lost after 5-bps-per-side costs in each of three
+  previously researched walk-forward folds. The 12-bar/60-minute-target rule
+  returned -18.71%, -8.13%, -16.56%; at 15 bps per side it returned -41.23%,
+  -24.50%, -38.98%. The 60-minute target exits on a subsequent bar, normally
+  65 minutes after entry. Results do not establish that all market
+  mean-reversion signals are unprofitable.
+- The adaptive scheduled Q approximation had one positive result across
+  nine fold/seed combinations, none beat buy-and-hold, and all were negative
+  at 15 bps per side. No Q-state integration was attempted because the
+  tested reversal signal did not generalize after costs.
+- See [MEAN_REVERSION_REPORT.md](MEAN_REVERSION_REPORT.md) for causal
+  timing, delayed orders, regime and per-symbol results, cost assumptions
+  and limitations. No active model or paper integration was changed.

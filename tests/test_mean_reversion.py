@@ -40,6 +40,7 @@ class CausalReplayTests(unittest.TestCase):
         trade = result["trades"][0]
         self.assertEqual(trade["entry_delay_minutes"], 10)
         self.assertEqual(trade["exit_delay_minutes"], 15)
+        self.assertEqual(trade["exit_trigger_delay_minutes"], 5)
         self.assertEqual(trade["entry_price"], 95)
         expected = (97 / 95) * (1 - 0.0005) / (1 + 0.0005) - 1
         self.assertAlmostEqual(trade["net_return_pct"], expected * 100)
