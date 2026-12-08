@@ -126,6 +126,7 @@ def replay_symbol(bars, kind, horizon, cost_bps, thresholds, agent=None):
                 closed.append({
                     **current_trade, "exit_time": now,
                     "exit_delay_minutes": (now - pending["submitted"]).total_seconds() / 60,
+                    "exit_trigger_delay_minutes": pending.get("trigger_delay_minutes", 0.0),
                     "gross_return_pct": (row.close / current_trade["entry_price"] - 1) * 100,
                     "net_return_pct": (cash / current_trade["spent"] - 1) * 100,
                 })
@@ -137,7 +138,8 @@ def replay_symbol(bars, kind, horizon, cost_bps, thresholds, agent=None):
             if all(pd.notna(getattr(row, feature)) for feature in FEATURES):
                 values = agent.q_values.get(state_key(row._asdict(), 1, agent.bins), [0.0, 0.0])
                 if values[1] <= values[0]:
-                    pending = {"side": "sell", "submitted": now}
+                    pending = {"side": "sell", "submitted": now,
+                               "trigger_delay_minutes": (now - deadline).total_seconds() / 60}
         if kind not in ("buy_hold", "q_adaptive") and quantity and deadline is not None and now >= deadline and pending is None:
             # Exit is submitted at the target close and fills no earlier than the next observed close.
             pending = {"side": "sell", "submitted": now}
@@ -206,8 +208,10 @@ def summarize(results):
         "signals": sum(len(r["signals"]) for r in results.values()),
         "delayed_entries": sum(t["entry_delay_minutes"] > 5 for t in trades),
         "delayed_exits": sum(t["exit_delay_minutes"] > 5 for t in trades),
+        "late_exit_triggers": sum(t["exit_trigger_delay_minutes"] > 0 for t in trades),
         "max_entry_delay_minutes": max((t["entry_delay_minutes"] for t in trades), default=0),
         "max_exit_delay_minutes": max((t["exit_delay_minutes"] for t in trades), default=0),
+        "max_exit_trigger_delay_minutes": max((t["exit_trigger_delay_minutes"] for t in trades), default=0),
         "groups": groups,
     }
 
