@@ -2,7 +2,7 @@ name: Q-learning paper trader
 
 on:
   schedule:
-    - cron: "0 */2 * * 1-5"
+    - cron: "17 */2 * * 1-5"
   workflow_dispatch:
     inputs:
       submit_order:
