@@ -57,6 +57,40 @@ full-universe acquisition remain future work and require provider entitlement
 and budget decisions. Do not mix feeds or assume unknown adjustment metadata
 means raw. No paid acquisition is authorized by this example.
 
+## Prospective market-data pilot
+
+The separate [prospective pilot report](PROSPECTIVE_DATA_PILOT_REPORT.md)
+describes the append-only, research-only IEX minute-bar collector and its
+limitations. It uses no production database, does not submit orders, and
+does not download historical bars. The pilot subscribes only to MSFT, JPM,
+and SPY and requires Python 3.11 or later.
+
+After setting `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` securely in the
+environment, use an existing IEX-entitled account; the program does not load
+`.env` files or create subscriptions. Check account connection limits first:
+a second stream may interfere with another application using the same account.
+Run a short, foreground collection:
+
+```bash
+mkdir -p research_data
+python -m experiments.prospective_bars --db research_data/prospective_iex.sqlite init
+python -m experiments.prospective_bars --db research_data/prospective_iex.sqlite collect --seconds 120
+python -m experiments.prospective_bars --db research_data/prospective_iex.sqlite report
+python -m experiments.prospective_bars --db research_data/prospective_iex.sqlite report --run-id RUN_ID
+python -m experiments.prospective_bars --db research_data/prospective_iex.sqlite as-of --at 2026-12-08T21:00:00Z
+```
+
+Each bar or update is retained with local frame-receipt time, payload,
+quality flags, and duplicate/revision links. The configured feed is IEX;
+the streaming message does not provide an adjustment setting, so it is
+recorded as `not_provided`, not inferred. `as-of` selects only versions
+received by the inclusive UTC cutoff, retaining invalid flags. Run coverage
+reports scheduled regular-session intervals without a valid received bar;
+an absent IEX bar is not proof of an outage or missing market-wide trade.
+No five-minute bars are fabricated. Receipt time is application-level
+observation time, not provider publication time, and depends on host clock
+accuracy. See the report before using the data for research.
+
 The existing linear-regression script remains available as `train_model.py`.
 For a tabular Q-learning experiment, train and evaluate using the local,
 read-only five-minute SQLite bars:
