@@ -8,6 +8,55 @@ decision-time signals and explicit delayed-bar handling.
 The [return-prediction report](RETURN_PREDICTION_REPORT.md) compares
 chronological forecasts against simple baselines without placing trades.
 
+## Local market-data research snapshots
+
+The research-only dataset builder reads a bounded selection from the existing
+SQLite database in a single read-only transaction, including live WAL data. It
+does not download data, write to the source database, change the Q-learning
+model, or place trades. Install the project requirements first, then run:
+
+```bash
+python -m experiments.market_dataset \
+  --db /path/to/intraday_5m.sqlite --output /path/to/new-snapshot-directory \
+  --symbols AAPL MSFT SPY JPM AVGO --start 2025-01-02 --end 2025-04-02 \
+  --publication-lag-seconds 1 \
+  --validation-start 2025-03-03T00:00:00Z --validation-end 2025-04-02T00:00:00Z
+```
+
+The end session date and validation end are exclusive, and validation
+boundaries must include a timezone. The output directory must not already
+exist. The source query covers the corresponding UTC date range; its raw
+CSV retains all returned rows, including extended-hours bars and recorded
+provenance. Source timestamps for selected symbols must be canonical UTC
+strings (`YYYY-MM-DDTHH:MM:SS+00:00`); the builder rejects noncanonical
+history before applying the date filter rather than silently skipping it.
+`dataset.csv` has one row per XNYS scheduled five-minute slot,
+including missing slots and invalid bars. It includes a causal, within-session
+one-bar return and 15/30/60/120-minute same-session close-to-close labels;
+missing, invalid, and outside-session outcomes remain explicitly marked.
+Optional fold flags purge training labels reaching the validation boundary
+and mark validation labels that do not mature within the validation period.
+They do not choose a final holdout or fit a model. `manifest.json` records
+assumptions, counts, package versions, and file hashes; its presence indicates
+that export completed. A failed export may leave a partial directory, which
+must be inspected and handled manually before retrying.
+
+The timestamp is the **start** of a five-minute bar. Availability at bar end
+plus the configured publication lag is an assumption, not verified historical
+publication timing. Labels use bar closes as statistical references, not
+executable fills. The local database lacks reliable historical revision,
+publication, feed and corporate-action metadata for many rows; consequently
+the snapshot is not certified point-in-time or suitable for claims of trading
+profitability. No prices are imputed, missing-slot causes are unknown, and
+XNYS is a session proxy rather than a listing or halt calendar. The builder
+is in-memory and intended for bounded pilots; profile memory before scaling.
+The previously researched dates in the example are not a fresh holdout.
+
+The downloader, corporate-action event store, source reconciliation and
+full-universe acquisition remain future work and require provider entitlement
+and budget decisions. Do not mix feeds or assume unknown adjustment metadata
+means raw. No paid acquisition is authorized by this example.
+
 The existing linear-regression script remains available as `train_model.py`.
 For a tabular Q-learning experiment, train and evaluate using the local,
 read-only five-minute SQLite bars:
