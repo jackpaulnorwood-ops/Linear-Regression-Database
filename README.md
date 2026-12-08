@@ -5,6 +5,8 @@ chronological predictive relationships and costed baseline strategies. It is
 exploratory research, not a deployment recommendation.
 The [mean-reversion report](MEAN_REVERSION_REPORT.md) follows up with
 decision-time signals and explicit delayed-bar handling.
+The [return-prediction report](RETURN_PREDICTION_REPORT.md) compares
+chronological forecasts against simple baselines without placing trades.
 
 The existing linear-regression script remains available as `train_model.py`.
 For a tabular Q-learning experiment, train and evaluate using the local,

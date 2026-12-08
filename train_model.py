@@ -17,7 +17,7 @@ FEATURES = [
     "high_low_range",
     "volume"
 ]
-
+ 
 def main():
 
     if not DB_PATH.is_file():

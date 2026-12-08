@@ -323,3 +323,23 @@ Source: `runs/run_20261121_062003/`
 - See [MEAN_REVERSION_REPORT.md](MEAN_REVERSION_REPORT.md) for causal
   timing, delayed orders, regime and per-symbol results, cost assumptions
   and limitations. No active model or paper integration was changed.
+
+## 2026-12-08: future-return predictability
+
+- Added research-only chronological 15-, 30-, 60- and 120-minute return
+  prediction with linear, ridge, logistic, random-forest and gradient-boosting
+  models, and zero, pooled-mean, symbol-mean and direction baselines. Training
+  labels crossing the validation boundary are purged.
+- All feature-valid candidates receive predictions regardless of future bar
+  availability. Outcomes use the first observed close at or after the target;
+  delayed and censored labels are explicitly counted and described. Delayed
+  outcomes are not exact-horizon returns.
+- No tested model showed consistent out-of-sample predictive performance.
+  Original-feature ridge improved pooled-mean MSE in only 3 of 12
+  fold/horizon comparisons. Expanded features did not produce consistent
+  improvements. These folds were previously researched and none is a fresh
+  final holdout.
+- See [RETURN_PREDICTION_REPORT.md](RETURN_PREDICTION_REPORT.md) for results,
+  feature and regime analysis, seed comparisons and the distinction between
+  prediction and trading. Production models and trading integrations remain
+  unchanged.
