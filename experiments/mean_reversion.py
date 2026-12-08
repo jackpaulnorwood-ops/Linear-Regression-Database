@@ -44,6 +44,7 @@ def load_bars(database):
             local = bars["timestamp"].dt.tz_convert("America/New_York")
             bars["session_date"] = local.dt.date
             bars["decision_minute"] = local.dt.hour * 60 + local.dt.minute + 5
+            bars["trend_390_pct"] = (bars["close"] / bars["close"].shift(390) - 1) * 100
             columns = list(dict.fromkeys([*FEATURES, *SIGNAL_FEATURES, "volume_ratio_12"]))
             bars = bars.merge(prepared[["timestamp", *columns]], on="timestamp",
                               how="left", validate="one_to_one")
@@ -79,7 +80,7 @@ def entry_signal(row, kind, thresholds, agent=None):
         return False
     if kind in ("all", "buy_hold"):
         return True
-    if kind == "q":
+    if kind in ("q_fixed", "q_adaptive"):
         values = agent.q_values.get(state_key(row._asdict(), 0, agent.bins), [0.0, 0.0])
         return values[1] > values[0]
     if kind == "momentum":
@@ -130,18 +131,29 @@ def replay_symbol(bars, kind, horizon, cost_bps, thresholds, agent=None):
                 })
                 current_trade, deadline = None, None
             pending = None
-        if kind != "buy_hold" and quantity and deadline is not None and now >= deadline and pending is None:
+        scheduled = (now.hour % 2 == 0 and now.minute in (0, 5, 10)
+                     and 570 <= row.decision_minute < 960)
+        if kind == "q_adaptive" and quantity and pending is None and scheduled:
+            if all(pd.notna(getattr(row, feature)) for feature in FEATURES):
+                values = agent.q_values.get(state_key(row._asdict(), 1, agent.bins), [0.0, 0.0])
+                if values[1] <= values[0]:
+                    pending = {"side": "sell", "submitted": now}
+        if kind not in ("buy_hold", "q_adaptive") and quantity and deadline is not None and now >= deadline and pending is None:
             # Exit is submitted at the target close and fills no earlier than the next observed close.
             pending = {"side": "sell", "submitted": now}
         if not quantity and pending is None:
             latest_entry_minute = 960 - (5 * horizon + 10)
-            if 635 <= row.decision_minute <= latest_entry_minute and entry_signal(row, kind, thresholds, agent):
+            eligible = scheduled if kind == "q_adaptive" else 635 <= row.decision_minute <= latest_entry_minute
+            if eligible and entry_signal(row, kind, thresholds, agent):
                 limits = thresholds[row.symbol]
                 regime = ("down" if row.return_12_pct < limits["return_12_pct"]["low"] else
                           "up" if row.return_12_pct > limits["return_12_pct"]["high"] else "middle")
+                trend = ("unknown" if pd.isna(row.trend_390_pct) else
+                         "bull" if row.trend_390_pct > 1 else
+                         "bear" if row.trend_390_pct < -1 else "sideways")
                 pending = {
                     "side": "buy", "submitted": now, "symbol": row.symbol,
-                    "regime": regime,
+                    "regime": regime, "trend_regime": trend,
                     "high_vol": row.volatility_12_pct > limits["volatility_12_pct"]["high"],
                     "time_bucket": "morning" if row.decision_minute < 720 else "afternoon",
                 }
@@ -171,7 +183,7 @@ def summarize(results):
     net = np.array([t["net_return_pct"] for t in trades])
     wins, losses = net[net > 0], net[net < 0]
     groups = {}
-    for field in ("symbol", "regime", "high_vol", "time_bucket"):
+    for field in ("symbol", "regime", "trend_regime", "high_vol", "time_bucket"):
         groups[field] = {}
         for value in sorted({str(t[field]) for t in trades}):
             selected = [t for t in trades if str(t[field]) == value]
@@ -191,6 +203,7 @@ def summarize(results):
         "exposure_pct": float(np.mean([e["exposure"] for r in results.values() for e in r["equity"]]) * 100),
         "open_positions": sum(r["open_position"] for r in results.values()),
         "pending_orders": sum(r["pending_order"] for r in results.values()),
+        "signals": sum(len(r["signals"]) for r in results.values()),
         "delayed_entries": sum(t["entry_delay_minutes"] > 5 for t in trades),
         "delayed_exits": sum(t["exit_delay_minutes"] > 5 for t in trades),
         "max_entry_delay_minutes": max((t["entry_delay_minutes"] for t in trades), default=0),
@@ -218,9 +231,10 @@ def run(data):
         for horizon in HORIZONS:
             fold["runs"][str(horizon)] = {}
             for name in (*SIGNAL_FEATURES, "lowvol_reversal", "momentum", "all", "cash", "buy_hold",
-                         *[f"q_seed_{seed}" for seed in SEEDS]):
-                agent = agents[int(name.rsplit("_", 1)[-1])] if name.startswith("q_seed_") else None
-                kind = "q" if agent is not None else name
+                         *[f"q_fixed_seed_{seed}" for seed in SEEDS],
+                         *[f"q_adaptive_seed_{seed}" for seed in SEEDS]):
+                agent = agents[int(name.rsplit("_", 1)[-1])] if name.startswith("q_") else None
+                kind = name.rsplit("_seed_", 1)[0] if agent is not None else name
                 reports = {}
                 for cost in (5, 15):
                     symbol_results = {

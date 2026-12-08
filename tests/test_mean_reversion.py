@@ -3,6 +3,7 @@ import unittest
 import pandas as pd
 
 from experiments.mean_reversion import SIGNAL_FEATURES, entry_signal, fit_thresholds, replay_symbol
+from q_learning import FEATURES, QLearningAgent
 
 
 def fixture():
@@ -14,7 +15,7 @@ def fixture():
             "decision_minute": 660, "symbol": "AAPL", "close": price,
             "return_1_pct": -1.0, "return_3_pct": -1.0, "return_12_pct": -1.0,
             "volatility_12_pct": 0.1, "sma_distance_12_pct": -1.0,
-            "range_position_12_pct": 1.0,
+            "range_position_12_pct": 1.0, "trend_390_pct": 2.0,
         })
     return pd.DataFrame(rows)
 
@@ -57,6 +58,20 @@ class CausalReplayTests(unittest.TestCase):
         actual = fit_thresholds(data)
         self.assertEqual(actual["AAPL"]["return_12_pct"]["low"], -1.0)
         self.assertEqual(actual["MSFT"]["volatility_12_pct"]["high"], 0.1)
+
+    def test_scheduled_q_uses_position_state_for_adaptive_exit(self):
+        data = fixture()
+        data["timestamp"] = pd.to_datetime([
+            "2025-01-02T16:00Z", "2025-01-02T16:10Z",
+            "2025-01-02T17:55Z", "2025-01-02T18:00Z",
+        ])
+        agent = QLearningAgent({feature: [0.0] for feature in FEATURES})
+        agent.q_values["0,0,0,1,0"] = [0.0, 1.0]
+        agent.q_values["0,0,0,1,1"] = [1.0, 0.0]
+        result = replay_symbol(data, "q_adaptive", 12, 5, thresholds(), agent)
+        self.assertEqual(len(result["trades"]), 1)
+        self.assertEqual(result["trades"][0]["entry_time"], pd.Timestamp("2025-01-02T16:15Z"))
+        self.assertEqual(result["trades"][0]["exit_time"], pd.Timestamp("2025-01-02T18:05Z"))
 
 
 if __name__ == "__main__":
