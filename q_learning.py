@@ -1047,6 +1047,10 @@ def backtest(
                 if trade_equity is None:
                     raise RuntimeError("Backtest position is long without an open trade.")
                 trade_equity *= multiplier
+            elif position == 1:
+                if trade_equity is None:
+                    raise RuntimeError("Backtest closed a position without an open trade.")
+                trade_equity *= multiplier
             if (action == 0 and position == 1) or (
                 index == len(session) - 1 and action == 1
             ):

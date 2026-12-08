@@ -110,6 +110,9 @@ class QLearningTests(unittest.TestCase):
         self.assertEqual(len(report["trades"]), 1)
         self.assertAlmostEqual(report["return_pct"], 20.0)
         self.assertEqual(report["trades"][0]["holding_hours"], 24.0)
+        self.assertAlmostEqual(report["win_rate_pct"], 100.0)
+        self.assertEqual(report["profit_factor"], float("inf"))
+        self.assertAlmostEqual(report["sharpe_ratio"], 252 ** 0.5 / 2 ** 0.5)
 
     def test_scheduled_backtest_costs_and_entry_threshold(self):
         bins = {feature: [0.0] for feature in FEATURES}
@@ -143,6 +146,26 @@ class QLearningTests(unittest.TestCase):
         bars.loc[1:, "return_12_pct"] = -1.0
         permitted_entry = scheduled_backtest(agent, bars, cost_bps=5, min_market_return_pct=0.0)
         self.assertEqual(len(permitted_entry["trades"]), 1)
+
+    def test_scheduled_backtest_reports_net_trade_and_exposure_metrics(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        agent.q_values["1,1,1,1,0"] = [0.0, 1.0]
+        agent.q_values["1,1,1,1,1"] = [1.0, 0.0]
+        rows = []
+        for timestamp in ("2025-01-02T15:55Z", "2025-01-02T16:00Z",
+                          "2025-01-02T16:05Z"):
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(timestamp=pd.Timestamp(timestamp), symbol="AAA", close=100.0)
+            rows.append(row)
+        report = scheduled_backtest(agent, pd.DataFrame(rows), cost_bps=5)
+        self.assertEqual(report["completed_trades"], 1)
+        self.assertEqual(report["win_rate_pct"], 0.0)
+        self.assertEqual(report["profit_factor"], 0.0)
+        self.assertAlmostEqual(report["exposure_pct"], 100 / 3)
+        self.assertAlmostEqual(report["annualized_return_pct"],
+                               ((1 + report["return_pct"] / 100) ** 252 - 1) * 100)
+        self.assertEqual(report["sharpe_ratio"], 0.0)
 
     def test_scheduled_backtest_skips_market_close_and_missing_fill_bar(self):
         bins = {feature: [0.0] for feature in FEATURES}
@@ -199,6 +222,20 @@ class QLearningTests(unittest.TestCase):
         after_gap = prepared.loc[prepared["timestamp"] > missing_timestamp]
 
         self.assertEqual(after_gap["timestamp"].min(), bars.iloc[32]["ts_utc"])
+
+    def test_features_do_not_change_when_future_bars_change(self):
+        bars = make_bars()
+        original = prepare_bars(bars, require_next=False)
+        altered = bars.copy()
+        altered.loc[30:, "close"] *= 2
+        altered.loc[30:, "high"] *= 2
+        altered.loc[30:, "low"] *= 2
+        changed = prepare_bars(altered, require_next=False)
+        cutoff = bars.iloc[30]["ts_utc"]
+        pd.testing.assert_frame_equal(
+            original.loc[original["timestamp"] < cutoff, ["timestamp", *FEATURES]].reset_index(drop=True),
+            changed.loc[changed["timestamp"] < cutoff, ["timestamp", *FEATURES]].reset_index(drop=True),
+        )
 
     def test_training_and_backtest_produce_finite_metrics(self):
         prepared = prepare_bars(make_bars())
@@ -306,6 +343,21 @@ class QLearningTests(unittest.TestCase):
         self.assertGreater(report["agent_return_pct"], 0)
         self.assertEqual(report["exposure_pct"], 50.0)
         self.assertNotEqual(report["sharpe_ratio"], 0.0)
+
+    def test_backtest_trade_return_includes_ordinary_exit_cost(self):
+        bins = {feature: [0.0] for feature in FEATURES}
+        agent = QLearningAgent(bins)
+        agent.q_values["1,1,1,1,0"] = [0.0, 1.0]
+        agent.q_values["1,1,1,1,1"] = [1.0, 0.0]
+        rows = []
+        for _ in range(2):
+            row = {feature: 1.0 for feature in FEATURES}
+            row.update(session_date=pd.Timestamp("2025-01-02").date(), next_return_pct=0.0)
+            rows.append(row)
+        report = backtest(agent, pd.DataFrame(rows), transaction_cost_bps=5)
+        self.assertAlmostEqual(report["trade_records"][0]["trade_return_pct"],
+                               report["agent_return_pct"])
+        self.assertEqual(report["losing_trades"], 1)
 
     def test_random_policy_baseline_is_seeded_and_has_backtest_metrics(self):
         prepared = prepare_bars(make_bars())

@@ -162,3 +162,143 @@ Source: `runs/run_20261121_062003/`
 - On 2026-12-04, at the user's request, the local active model was replaced with `runs/run_20261204_200350/fold_1_ensemble.json`, the unfiltered candidate whose exploratory replay returned +10.212% in one historical window. This is not a validated or expected future return.
 - The previous active model is archived at `q_learning_model_archive/q_learning_model_before_20261204_200350_20261204T201838Z.json`. The replacement remains marked `paper_ready: false`; existing explicit unvalidated-paper and paper-order safeguards are unchanged.
 - This local replacement does not update GitHub Actions until the model is committed and pushed.
+
+## 2026-12-08: baseline audit and research plan
+
+- The original per-bar model uses four causal, within-session return/volatility
+  features, five training-quantile bins per feature and the current position:
+  up to 1,250 states, with two target-position actions. Missing or tied Q-values
+  favor cash. The table uses alpha 0.1, gamma 0.95 and linearly decaying
+  epsilon; data are replayed in the same chronological order each episode.
+- The reward is the next price return when long, less position-change costs and
+  a terminal liquidation cost. Optional entry bonuses are artificial and have
+  not demonstrated generalization. Return predictability, state visitation
+  and sensitivity to the quantiles are not established by trading frequency.
+- The per-bar simulator assumes a fill at the decision bar's close, whereas the
+  scheduled simulator uses the following bar's close and may hold overnight.
+  Their results and training objectives are not interchangeable. The per-bar
+  trade-level accounting needs particular scrutiny because the exit cost is
+  deducted from portfolio equity on an ordinary exit.
+- Earlier experiments above show the baseline often stays flat, while more
+  features and entry bonuses increased turnover and losses; training episodes
+  and seed changes did not produce reliable performance. This is compatible
+  with sparse state/action coverage and weak signal, but does not establish
+  either as the cause. The historic universe is survivorship-biased.
+- The source database is available read-only through 2026-12-07 for AAPL,
+  MSFT and SPY. Historical periods through early December have already been
+  inspected or selected against. There is not enough demonstrably untouched
+  future data to make a credible final-test claim. New checks will therefore
+  be identified as exploratory validation, not a final holdout.
+- Strategy: preserve the existing table, saved models and paper trader; first
+  fix demonstrable evaluation errors and add missing risk/trade metrics, then
+  compare one isolated training change against the existing algorithm on
+  chronological folds and multiple seeds. Reject it if the evidence does not
+  support improvement. Use no fabricated reward bonuses and no orders.
+
+## 2026-12-08: counterfactual-update comparison
+
+- Research-only change: for each scheduled market transition, update both
+  actions for both possible current positions using the observed price return,
+  costs, and the same terminal liquidation rule. This exploits the simulator's
+  assumption that the agent's actions do not affect future market prices.
+  Update order is shuffled using the seed. The original implementation updates
+  the sampled action and position along an epsilon-greedy trajectory.
+- Both approaches used the same four features, five bins fitted exclusively to
+  each training window, alpha 0.1, gamma 0.95, 10 episodes, a 5-bps training
+  cost, and seeds 0, 1, 2. Baseline epsilon decayed from 1.0 to 0.05; the
+  candidate updated all four state-action combinations instead. The algorithms
+  therefore differ in both coverage and number of updates; this is a comparison
+  of procedures, not an isolated causal proof of the effect of coverage.
+- AAPL, MSFT, SPY; expanding 60/80/100-session training windows, followed by
+  20-session validation windows. Scheduled simulation uses next-bar-close fills
+  and allows overnight positions. Entry/exit costs are 5 bps per side in the
+  main comparison; cash returns 0%. Open positions are marked to market, with
+  no hypothetical final exit cost. The three symbols are not a point-in-time
+  selected universe. No candidate was promoted.
+- The last 20 sessions, 2026-09-02 through 2026-09-30, were not evaluated in
+  this comparison. They have been used in earlier research and cannot be
+  represented as a genuinely untouched final test. Other validation dates
+  were also previously examined; all results below are exploratory.
+
+| Validation period | Seed | Original return | Counterfactual return | Buy-and-hold | Original max drawdown | Candidate max drawdown |
+|---|---:|---:|---:|---:|---:|---:|
+| 2026-06-08–07-07 | 0 | -6.892% | -3.974% | -1.947% | 8.95% | 6.45% |
+| 2026-06-08–07-07 | 1 | -2.200% | -3.595% | -1.947% | 4.74% | 6.45% |
+| 2026-06-08–07-07 | 2 | -2.439% | -3.595% | -1.947% | 5.24% | 6.45% |
+| 2026-07-08–08-04 | 0 | -2.005% | -1.761% | +10.776% | 9.08% | 5.51% |
+| 2026-07-08–08-04 | 1 | +3.966% | -2.527% | +10.776% | 4.11% | 4.92% |
+| 2026-07-08–08-04 | 2 | +5.191% | -1.761% | +10.776% | 3.42% | 5.51% |
+| 2026-08-05–09-01 | 0 | +2.699% | +7.509% | +1.618% | 2.20% | 2.62% |
+| 2026-08-05–09-01 | 1 | +0.307% | +7.509% | +1.618% | 2.43% | 2.62% |
+| 2026-08-05–09-01 | 2 | +5.380% | +4.727% | +1.618% | 2.94% | 4.38% |
+
+- Original: mean +0.445%, median +0.307%, 5/9 positive, 2/9 beat
+  buy-and-hold, mean drawdown 4.788%, mean exposure 52.8%.
+  Candidate: mean +0.281%, median -1.761%, 3/9 positive, 3/9 beat
+  buy-and-hold, mean drawdown 4.988%, mean exposure 62.8%.
+  These nine observations are not independent: each fold shares market data
+  across seeds, and training windows overlap.
+- At 15 bps per side, original mean -5.488%, median -5.906%, 0/9 positive;
+  candidate mean -4.672%, median -7.068%, 3/9 positive. Training remained
+  at 5 bps. This sensitivity demonstrates why the cost assumption matters,
+  not that either cost represents actual broker execution.
+- Completed trades per original run ranged 31–49, win rates 27.0–45.2%,
+  profit factors 0.51–1.90, and daily Sharpe -6.05–5.17. Candidate ranges:
+  32–44 trades, 32.6–43.8% wins, profit factor 0.76–3.38, Sharpe -3.21–7.05.
+  These short-window annualized ratios are unstable. Trade profit factors use
+  unweighted completed-trade percentage returns, not portfolio cash flows.
+- Decision: reject the candidate for model use. Its median return, proportion
+  of positive results and average drawdown did not improve, and the profitable
+  fold alone is not evidence of generalization. The original trainer, serialized
+  model format and paper integration are unchanged. The research script remains
+  only to reproduce the rejected comparison.
+- Reproduction: `PYTHONPATH=. python experiments/compare_counterfactual.py
+  --db /path/to/intraday_5m.sqlite --output /tmp/counterfactual-results.json`.
+  This reads the source database but does not place orders or modify the model.
+  Rerunning on the same local database reproduced all 36 returns exactly.
+  Market data revisions may change later results.
+
+## 2026-12-08: evaluation corrections
+
+- Fixed ordinary per-bar exits: portfolio equity already deducted the exit
+  cost, but completed-trade returns did not. Historical win rates and profit
+  factors from that simulator can consequently be overstated; portfolio
+  returns were unchanged. A zero-price-movement regression test shows the
+  original trade lost only 0.05% versus a correct portfolio loss of 0.099975%
+  at 5 bps per side.
+- Added scheduled annualized return, daily Sharpe, completed-trade win rate and
+  profit factor, and portfolio exposure. The existing total return, fill model
+  and order logic were not changed. Added a test showing changing future bars
+  cannot change earlier feature values. The test does not prove the absence of
+  every form of leakage or selection bias.
+- The per-bar simulator's same-close fill and daily-liquidated benchmark are
+  optimistic and are not comparable to the scheduled simulator's overnight
+  benchmark. Pooled per-bar accounting assumes idealized equal-weight
+  rebalancing and its market benchmark is not a costed overnight buy-and-hold.
+  When prepared rows are separated by missing bars, per-bar training and
+  evaluation do not explicitly split the session at the gap; an open position
+  may therefore skip an unobserved price move. Results with gaps require a
+  separate conservative execution policy before they can be trusted.
+  No simulator measures spreads, fill latency, corporate actions or market
+  impact. A prospective, locked holdout and independent stocks/regimes remain
+  necessary before any deployment or profitability claim.
+
+## 2026-12-08: feature predictive-power investigation
+
+- Added a research-only chronological feature, regime and prediction-horizon
+  study. It compares ridge regression and the existing Q entry signal against
+  cash, momentum and buy-and-hold, at 5 and 15 bps per side. The active model
+  and paper trader were not modified.
+- A small within-session diagnostic association for 12-bar return and SMA
+  distance appeared across all three validation folds, but uses retrospective
+  within-day ranks; it is not an executable signal. Pooled relationships and
+  conditional feature importance varied. Regression forecast R² was negative
+  in eight of nine fold/horizon comparisons for the original feature set.
+- The 15-minute regression was profitable in one fold with just four trades,
+  but not in the other two. Q entry signals lost in every fold, seed and
+  horizon under the study's forced-exit protocol; this does not represent the
+  existing Q policy's adaptive exits. Results are exploratory and the
+  complete-case missing-bar filter itself uses future availability.
+- See [FEATURE_SIGNAL_REPORT.md](FEATURE_SIGNAL_REPORT.md) for the full
+  method, numerical results, execution assumptions, leakage limitations and
+  a proposed prospective test. No configuration is promoted.

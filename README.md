@@ -1,5 +1,9 @@
 # Stock trading experiments
 
+The separate [feature-signal report](FEATURE_SIGNAL_REPORT.md) evaluates
+chronological predictive relationships and costed baseline strategies. It is
+exploratory research, not a deployment recommendation.
+
 The existing linear-regression script remains available as `train_model.py`.
 For a tabular Q-learning experiment, train and evaluate using the local,
 read-only five-minute SQLite bars:
@@ -66,6 +70,17 @@ the 12-bar average. The two filters are research-only and are not deployed.
 The final reserved sessions are not evaluated, but are only truly untouched if
 they were also excluded from all earlier research and model selection.
 
+Scheduled summaries include total and annualized return (252 observed sessions
+per year), daily-return Sharpe (zero risk-free rate), maximum drawdown,
+completed trades, trade win rate, profit factor, and mean bar-sampled portfolio
+exposure. Sharpe is reported as zero when daily volatility cannot be estimated.
+Trade statistics exclude positions still open at the end; portfolio returns
+mark them to market without an assumed liquidation cost. Profit factor uses
+unweighted completed-trade percentage returns and is infinite when there are
+winners but no losers. Annualizing a short sample can be very misleading.
+The single-symbol per-bar benchmark instead buys and sells within each session,
+so it is not an overnight buy-and-hold benchmark.
+
 For schedule-aware training with an anti-turnover penalty and an ensemble:
 
 ```bash
@@ -101,6 +116,22 @@ observed end of each session is used as a market-close proxy. Re-run with
 `--cost-bps 15` for a simple cost stress test; neither cost is a calibrated fill
 model. A current stock universe used in past periods creates survivorship bias.
 These comparisons are exploratory, not proof of profitability.
+
+The rejected counterfactual-update experiment can be reproduced without
+changing the active model or submitting orders:
+
+```bash
+PYTHONPATH=. python experiments/compare_counterfactual.py \
+  --db /path/to/intraday_5m.sqlite --output /tmp/counterfactual-results.json
+```
+
+It compares two scheduled Q-learning training procedures across three
+expanding validation folds and three fixed seeds, with both 5 and 15 bps per
+side. The cost is an all-in assumption for fees, spread and slippage, not a
+broker-calibrated measurement. See `IMPROVEMENT_LOG.md` for the fixed periods,
+the reserved dates, results, and reasons the new update procedure was not
+promoted. The experiment is not a final test: its historical periods were
+previously researched and its stock selection is not point-in-time.
 
 To run one decision against Alpaca:
 

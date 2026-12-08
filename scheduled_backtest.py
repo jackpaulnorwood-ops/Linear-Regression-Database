@@ -1,5 +1,6 @@
 """Approximate the scheduled paper trader using historical five-minute bars."""
 
+import numpy as np
 import pandas as pd
 
 from paper_trade import calculate_entry_notional, select_target_symbols
@@ -87,13 +88,16 @@ def scheduled_backtest(agent, bars, cost_bps=5.0, max_positions=10, min_edge=0.0
 
         equity = cash + sum(position["quantity"] * last_prices[symbol]
                             for symbol, position in holdings.items())
+        invested = sum(position["quantity"] * last_prices[symbol]
+                       for symbol, position in holdings.items())
         baseline_equity = baseline_cash + sum(quantity * last_prices[symbol]
                                                for symbol, quantity in baseline_holdings.items())
         peak = max(peak, equity)
         max_drawdown = max(max_drawdown, (peak - equity) / peak * 100)
         equity_series.append({"timestamp": timestamp + pd.Timedelta(minutes=5), "equity": equity,
                               "buy_hold_equity": baseline_equity,
-                              "positions": len(holdings)})
+                              "positions": len(holdings),
+                              "exposure_pct": invested / equity * 100 if equity > 0 else 0.0})
 
         decision_time = timestamp + pd.Timedelta(minutes=5)
         if decision_time.hour % 2 or decision_time.minute not in (0, 5, 10):
@@ -142,9 +146,26 @@ def scheduled_backtest(agent, bars, cost_bps=5.0, max_positions=10, min_edge=0.0
                                    "symbol_return": row.return_12_pct,
                                    "volatility": row.volatility_12_pct}
 
+    equity_frame = pd.DataFrame(equity_series)
+    session_dates = equity_frame["timestamp"].dt.tz_convert("America/New_York").dt.date
+    daily_equity = equity_frame.groupby(session_dates, sort=True)["equity"].last()
+    daily_returns = daily_equity / daily_equity.shift(1, fill_value=100.0) - 1
+    daily_volatility = float(daily_returns.std(ddof=1)) if len(daily_returns) > 1 else 0.0
+    sharpe = float(daily_returns.mean()) / daily_volatility * np.sqrt(252) if daily_volatility else 0.0
+    net_trade_returns = [trade["net_return_pct"] for trade in trades]
+    wins = [value for value in net_trade_returns if value > 1e-12]
+    losses = [value for value in net_trade_returns if value < -1e-12]
+    gross_wins = sum(wins)
+    gross_losses = abs(sum(losses))
     return {"return_pct": equity - 100, "cash_return_pct": 0.0,
             "buy_hold_return_pct": baseline_equity - 100,
+            "annualized_return_pct": ((equity / 100) ** (252 / len(daily_equity)) - 1) * 100,
+            "sharpe_ratio": sharpe,
             "max_drawdown_pct": max_drawdown, "entries": entries,
+            "completed_trades": len(trades),
+            "win_rate_pct": len(wins) / len(trades) * 100 if trades else 0.0,
+            "profit_factor": gross_wins / gross_losses if gross_losses else (float("inf") if gross_wins else 0.0),
+            "exposure_pct": float(equity_frame["exposure_pct"].mean()),
             "open_positions": len(holdings), "cost_dollars": cost_total,
             "turnover_dollars": turnover, "decisions": decisions,
             "known_state_pct": known_states / decisions * 100 if decisions else 0.0,
