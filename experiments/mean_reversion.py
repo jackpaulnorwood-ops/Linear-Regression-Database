@@ -138,11 +138,11 @@ def replay_symbol(bars, kind, horizon, cost_bps, thresholds, agent=None):
             if all(pd.notna(getattr(row, feature)) for feature in FEATURES):
                 values = agent.q_values.get(state_key(row._asdict(), 1, agent.bins), [0.0, 0.0])
                 if values[1] <= values[0]:
-                    pending = {"side": "sell", "submitted": now,
-                               "trigger_delay_minutes": (now - deadline).total_seconds() / 60}
+                    pending = {"side": "sell", "submitted": now}
         if kind not in ("buy_hold", "q_adaptive") and quantity and deadline is not None and now >= deadline and pending is None:
             # Exit is submitted at the target close and fills no earlier than the next observed close.
-            pending = {"side": "sell", "submitted": now}
+            pending = {"side": "sell", "submitted": now,
+                       "trigger_delay_minutes": (now - deadline).total_seconds() / 60}
         if not quantity and pending is None:
             latest_entry_minute = 960 - (5 * horizon + 10)
             eligible = scheduled if kind == "q_adaptive" else 635 <= row.decision_minute <= latest_entry_minute
