@@ -4,6 +4,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# fd 9 stays open across exec, so the kernel releases the lock when the trader process exits.
+exec 9>>/run/lock/paper-trader.lock
+if ! flock -n 9; then
+  echo "Another paper-trader instance is running; exiting without trading."
+  exit 0
+fi
+
 test -f q_learning_model.json
 
 submit_flags=(--require-market-open --duration-minutes 15 --decision-interval-seconds 300)

@@ -1,7 +1,7 @@
 [Unit]
 Description=Q-learning paper trader
-After=network-online.target
-Wants=network-online.target
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
 
 [Service]
 # A oneshot unit cannot start while still running, so overlapping timer triggers are skipped.
