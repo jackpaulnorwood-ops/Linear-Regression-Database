@@ -1,0 +1,19 @@
+[Unit]
+Description=Q-learning paper trader
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# A oneshot unit cannot start while still running, so overlapping timer triggers are skipped.
+Type=oneshot
+User=compsci
+WorkingDirectory=/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database
+EnvironmentFile=/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/.env
+# Order submission stays off unless overridden (see README steps in the reply).
+Environment=PAPER_TRADING_ENABLED=false
+Environment=PYTHONUNBUFFERED=1
+ExecStart="/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/deploy/systemd/run_paper_trader.sh"
+TimeoutStartSec=25min
+SyslogIdentifier=paper-trader
+NoNewPrivileges=true
+PrivateTmp=true

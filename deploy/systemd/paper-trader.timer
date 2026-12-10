@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Q-learning paper trader every 2 hours, Mon-Fri
+
+[Timer]
+# Same as GitHub cron "17 */2 * * 1-5", which is evaluated in UTC.
+OnCalendar=Mon..Fri *-*-* 00/2:17:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=paper-trader.service
+
+[Install]
+WantedBy=timers.target
