@@ -9,11 +9,12 @@ Type=oneshot
 User=compsci
 WorkingDirectory=/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database
 EnvironmentFile=/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/.env
-# Order submission stays off unless overridden (see README steps in the reply).
-Environment=PAPER_TRADING_ENABLED=false
+Environment=PAPER_TRADING_ENABLED=true
 Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/usr/bin/test "${PAPER_TRADING_ENABLED}" = true
 ExecStart="/home/compsci/Desktop/jacknorwood_machinelearning/Github Repos/Linear-Regression-Database/deploy/systemd/run_paper_trader.sh"
 TimeoutStartSec=25min
+Restart=no
 SyslogIdentifier=paper-trader
 NoNewPrivileges=true
 PrivateTmp=true

@@ -1,13 +1,17 @@
 """Make one Q-learning decision using Alpaca's paper-trading account."""
 
 import argparse
+import math
 import os
+import sys
 import time
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
 import pandas as pd
 
+from paper_order_guard import DEFAULT_ORDER_DIRECTORY, PaperOrderGuard, PaperOrderGuardError
 from paper_universe import is_candidate_asset
 from q_learning import QLearningAgent, prepare_bars, state_key
 
@@ -45,7 +49,8 @@ def calculate_entry_notional(
     entries = min(candidate_count, available_slots)
     if entries <= 0 or available_exposure <= 0:
         return 0.0
-    return min(per_order_cap, available_exposure / entries)
+    amount = min(Decimal(str(per_order_cap)), Decimal(str(available_exposure)) / entries)
+    return float(amount.quantize(Decimal("0.01"), rounding=ROUND_DOWN))
 
 
 def is_new_completed_bar(symbol: str, timestamp: pd.Timestamp, last_seen: dict[str, pd.Timestamp]) -> bool:
@@ -139,6 +144,7 @@ def main() -> None:
         help="Wait this long between checks in continuous mode (default: 300 seconds)",
     )
     args = parser.parse_args()
+    print("Trading mode: " + ("PAPER ORDERS" if args.submit_paper_order else "DRY RUN"), flush=True)
     if args.notional <= 0:
         parser.error("--notional must be positive")
     if args.max_exposure <= 0:
@@ -182,6 +188,11 @@ def main() -> None:
 
     # paper=True is deliberate; this script has no live-trading mode.
     client = TradingClient(key, secret, paper=True)
+    client._retry = 0
+    guard = None
+    if args.submit_paper_order:
+        guard = PaperOrderGuard(client, DEFAULT_ORDER_DIRECTORY)
+        guard.reconcile()
     if args.require_market_open or args.submit_paper_order or args.duration_minutes:
         if not client.get_clock().is_open:
             print("Alpaca reports the market is closed; no decision or order was made.")
@@ -215,9 +226,21 @@ def main() -> None:
                 print("Alpaca reports the market is closed; ending the session.")
                 break
 
+        account = client.get_account()
+        account_status = getattr(account.status, "value", account.status)
+        if str(account_status).upper() != "ACTIVE" or account.trading_blocked or account.account_blocked:
+            raise RuntimeError("Paper account is not active and available for trading.")
+        if guard is not None:
+            guard.reconcile()
         positions = {position.symbol: position for position in client.get_all_positions()}
         for symbol, position in positions.items():
-            if float(position.qty) < 0:
+            try:
+                quantity = float(position.qty)
+            except (TypeError, ValueError):
+                raise RuntimeError(f"Cannot determine position quantity for {symbol}.") from None
+            if not math.isfinite(quantity):
+                raise RuntimeError(f"Cannot determine position quantity for {symbol}.")
+            if quantity < 0:
                 raise RuntimeError(f"Unexpected short position in {symbol}; refusing to trade.")
 
         open_orders = client.get_orders(
@@ -233,8 +256,8 @@ def main() -> None:
                     samples = prepare_bars(
                         fetch_recent_bars(symbol, key, secret), require_next=False
                     )
-                except (RuntimeError, ValueError) as exc:
-                    print(f"Skipping {symbol}: {exc}")
+                except (RuntimeError, ValueError):
+                    print(f"Skipping {symbol}: market data unavailable or invalid.")
                     continue
                 latest = samples.iloc[-1]
                 if pd.Timestamp.now(tz="UTC") - latest["timestamp"] > pd.Timedelta(minutes=15):
@@ -259,11 +282,14 @@ def main() -> None:
                 current_exposure = 0.0
                 for symbol, position in positions.items():
                     try:
-                        current_exposure += abs(float(position.market_value))
+                        position_value = float(position.market_value)
                     except (TypeError, ValueError) as exc:
                         raise RuntimeError(
                             f"Cannot determine current market value for {symbol}."
                         ) from exc
+                    if not math.isfinite(position_value):
+                        raise RuntimeError(f"Cannot determine current market value for {symbol}.")
+                    current_exposure += abs(position_value)
 
                 sell_symbols = sorted(
                     symbol for symbol in samples_by_symbol
@@ -310,7 +336,10 @@ def main() -> None:
                             type=OrderType.MARKET,
                             time_in_force=TimeInForce.DAY,
                         )
-                        submitted_orders.append(client.submit_order(order))
+                        submitted = guard.submit(order, samples_by_symbol[symbol]["timestamp"].isoformat())
+                        if submitted is not None:
+                            submitted_orders.append(submitted)
+                            guard.reconcile()
 
                     if entry_notional < 1.0:
                         if new_targets:
@@ -324,7 +353,10 @@ def main() -> None:
                                 type=OrderType.MARKET,
                                 time_in_force=TimeInForce.DAY,
                             )
-                            submitted_orders.append(client.submit_order(order))
+                            submitted = guard.submit(order, samples_by_symbol[symbol]["timestamp"].isoformat())
+                            if submitted is not None:
+                                submitted_orders.append(submitted)
+                                guard.reconcile()
 
                     if not submitted_orders:
                         print("No order needed.")
@@ -346,4 +378,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PaperOrderGuardError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except Exception as error:
+        print(f"Paper trader stopped ({type(error).__name__}); check account and connectivity.", file=sys.stderr)
+        sys.exit(1)
