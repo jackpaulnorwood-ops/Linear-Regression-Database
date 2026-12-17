@@ -75,6 +75,7 @@ class PaperOrderGuard:
                 os.unlink(temporary)
 
     def reconcile(self):
+        pending = False
         for intent in sorted(self.directory.glob("*.intent")):
             client_order_id = intent.stem
             confirmation = self.directory / f"{client_order_id}.confirmed"
@@ -94,7 +95,9 @@ class PaperOrderGuard:
             self._confirm(client_order_id, order)
             print(f"Reconciled paper order {client_order_id}: {order.status}")
             if order_status(order) not in TERMINAL_STATUSES:
-                raise PaperOrderGuardError(f"Paper order {client_order_id} is still pending; trading halted.")
+                pending = True
+                print(f"Paper order {client_order_id} is still pending; waiting before trading.")
+        return pending
 
     def submit(self, order, bar_timestamp):
         identity = f"{order.symbol}|{order.side.value}|{bar_timestamp}"

@@ -230,8 +230,9 @@ def main() -> None:
         account_status = getattr(account.status, "value", account.status)
         if str(account_status).upper() != "ACTIVE" or account.trading_blocked or account.account_blocked:
             raise RuntimeError("Paper account is not active and available for trading.")
+        pending_order = False
         if guard is not None:
-            guard.reconcile()
+            pending_order = guard.reconcile()
         positions = {position.symbol: position for position in client.get_all_positions()}
         for symbol, position in positions.items():
             try:
@@ -246,7 +247,8 @@ def main() -> None:
         open_orders = client.get_orders(
             filter=GetOrdersRequest(status=QueryOrderStatus.OPEN)
         )
-        if open_orders:
+        pending_order = pending_order or bool(open_orders)
+        if pending_order:
             print("Open account orders exist; skipping this decision cycle.")
         else:
             samples_by_symbol = {}
@@ -339,12 +341,14 @@ def main() -> None:
                         submitted = guard.submit(order, samples_by_symbol[symbol]["timestamp"].isoformat())
                         if submitted is not None:
                             submitted_orders.append(submitted)
-                            guard.reconcile()
+                            if guard.reconcile():
+                                pending_order = True
+                                break
 
-                    if entry_notional < 1.0:
+                    if not pending_order and entry_notional < 1.0:
                         if new_targets:
                             print("Exposure or position limits leave less than $1 per new position; no buys submitted.")
-                    else:
+                    elif not pending_order:
                         for symbol in new_targets[:available_slots]:
                             order = MarketOrderRequest(
                                 symbol=symbol,
@@ -356,7 +360,9 @@ def main() -> None:
                             submitted = guard.submit(order, samples_by_symbol[symbol]["timestamp"].isoformat())
                             if submitted is not None:
                                 submitted_orders.append(submitted)
-                                guard.reconcile()
+                                if guard.reconcile():
+                                    pending_order = True
+                                    break
 
                     if not submitted_orders:
                         print("No order needed.")
@@ -371,7 +377,9 @@ def main() -> None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        time.sleep(min(args.decision_interval_seconds, remaining))
+        if pending_order:
+            last_seen_bars.clear()
+        time.sleep(min(5 if pending_order else args.decision_interval_seconds, remaining))
 
     if args.duration_minutes:
         print(f"Continuous session ended after {cycle_number} decision cycles.")

@@ -102,7 +102,7 @@ class PaperTradeReadinessTests(unittest.TestCase):
             self.assertIsNone(guard.submit(order, "2026-12-17T15:00:00+00:00"))
         client.submit_order.assert_called_once()
 
-    def test_order_guard_blocks_until_pending_order_is_terminal(self):
+    def test_order_guard_reports_pending_until_order_is_terminal(self):
         response = Response()
         response.status_code = 404
         not_found = APIError('{"code":404,"message":"not found"}', HTTPError(response=response))
@@ -116,10 +116,9 @@ class PaperTradeReadinessTests(unittest.TestCase):
             guard.submit(order, "2026-12-17T15:00:00+00:00")
             client.get_order_by_client_id.side_effect = None
             client.get_order_by_client_id.return_value = SimpleNamespace(id="order-1", status="accepted")
-            with self.assertRaisesRegex(RuntimeError, "still pending"):
-                guard.reconcile()
+            self.assertTrue(guard.reconcile())
             client.get_order_by_client_id.return_value.status = "filled"
-            guard.reconcile()
+            self.assertFalse(guard.reconcile())
         client.submit_order.assert_called_once()
 
     def test_paper_report_reads_account_without_submitting_orders(self):
@@ -193,6 +192,7 @@ class PaperTradeReadinessTests(unittest.TestCase):
             client.get_all_assets.return_value = [asset]
             client.get_all_positions.side_effect = [[], [position]]
             client.get_orders.return_value = []
+            guard_class.return_value.reconcile.return_value = False
             guard_class.return_value.submit.side_effect = [
                 SimpleNamespace(symbol="AAPL", id="buy", status="filled"),
                 SimpleNamespace(symbol="AAPL", id="sell", status="filled"),
@@ -207,6 +207,61 @@ class PaperTradeReadinessTests(unittest.TestCase):
         self.assertTrue(all(order.symbol == "AAPL" for order in orders))
         self.assertTrue(all(order.time_in_force == TimeInForce.DAY for order in orders))
         self.assertEqual(orders[1].qty, 1)
+
+    def test_paper_session_resumes_after_pending_order_using_fresh_exposure(self):
+        response = Response()
+        response.status_code = 404
+        not_found = APIError('{"code":404,"message":"not found"}', HTTPError(response=response))
+        now = pd.Timestamp.now(tz="UTC").floor("5min") - pd.Timedelta(minutes=5)
+        bars = pd.DataFrame({"timestamp": [now]})
+        assets = [SimpleNamespace(symbol=symbol, name="Company", tradable=True,
+                                  exchange="NASDAQ", asset_class="us_equity")
+                  for symbol in ("AAPL", "MSFT")]
+        agent = SimpleNamespace(bins={}, values=unittest.mock.Mock(return_value=[0, 1]))
+        clock = SimpleNamespace(elapsed=0.0)
+        arguments = ["paper_trade.py", "--submit-paper-order", "--manage-existing-position",
+                     "--duration-minutes", "0.2", "--decision-interval-seconds", "5"]
+        with (
+            TemporaryDirectory() as directory,
+            patch("sys.argv", arguments),
+            patch.dict("os.environ", {"APCA_API_KEY_ID": "test", "APCA_API_SECRET_KEY": "test",
+                                      "PAPER_TRADING_ENABLED": "true"}),
+            patch("paper_trade.DEFAULT_ORDER_DIRECTORY", Path(directory)),
+            patch("paper_trade.QLearningAgent.load", return_value=(agent, {
+                "symbol": "AAPL+MSFT", "paper_ready": True,
+            })),
+            patch("alpaca.trading.client.TradingClient") as client_class,
+            patch("paper_trade.fetch_recent_bars", return_value=pd.DataFrame()),
+            patch("paper_trade.prepare_bars", return_value=bars),
+            patch("paper_trade.state_key", return_value="state"),
+            patch("paper_trade.time.monotonic", side_effect=lambda: clock.elapsed),
+            patch("paper_trade.time.sleep", side_effect=lambda seconds: setattr(clock, "elapsed", clock.elapsed + seconds)),
+        ):
+            client = client_class.return_value
+            client.get_clock.return_value = SimpleNamespace(is_open=True)
+            client.get_account.return_value = SimpleNamespace(
+                status="ACTIVE", trading_blocked=False, account_blocked=False)
+            client.get_all_assets.return_value = assets
+            client.get_all_positions.side_effect = [
+                [], [SimpleNamespace(symbol="AAPL", qty="0.4", market_value="20")],
+                [SimpleNamespace(symbol="AAPL", qty="1", market_value="50")],
+            ]
+            client.get_orders.return_value = []
+            client.get_order_by_client_id.side_effect = [
+                not_found, SimpleNamespace(id="buy-1", status="new"),
+                SimpleNamespace(id="buy-1", status="partially_filled"),
+                SimpleNamespace(id="buy-1", status="filled"), not_found,
+            ]
+            client.submit_order.side_effect = [
+                SimpleNamespace(symbol="AAPL", id="buy-1", status="new"),
+                SimpleNamespace(symbol="MSFT", id="buy-2", status="filled"),
+            ]
+            paper_trade.main()
+
+        orders = [call.args[0] for call in client.submit_order.call_args_list]
+        self.assertEqual([order.symbol for order in orders], ["AAPL", "MSFT"])
+        self.assertEqual([order.notional for order in orders], [50, 50])
+        self.assertEqual(client.get_all_positions.call_count, 3)
 
     def test_continuous_mode_only_processes_new_completed_bars(self):
         timestamp = pd.Timestamp("2026-12-02T15:00:00Z")
